@@ -39,7 +39,7 @@
               <button class="button secondary" id="excelImportButton" type="button">↑ Import Excel</button>
               <button class="button secondary" id="excelBackupButton" type="button">↓ Excel backup</button>
               <input id="excelImportFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden />
-              <button class="button secondary" id="dataTransferButton" type="button" hidden>↔ Data transfer</button>
+              <button class="button secondary" id="exportMigrationBackupButton" type="button" hidden>↓ Previous local backup</button>
               <button class="button secondary" id="newVehicleButton" type="button">+ New vehicle</button>
               <button class="button primary" id="newCaseButton" type="button">+ New case</button>
             </div>
@@ -293,23 +293,6 @@
         <div class="dialog-actions">
           <button class="button secondary" value="cancel">Cancel</button>
           <button class="button primary" id="confirmCloseButton" value="default">Confirm delivery</button>
-        </div>
-      </form>
-    </dialog>
-
-    <dialog id="dataTransferDialog">
-      <form method="dialog">
-        <div class="dialog-heading">
-          <div><span class="eyebrow">BACKUP &amp; RESTORE</span><h2>Transfer app data</h2></div>
-          <button class="close-dialog" value="cancel" aria-label="Close">×</button>
-        </div>
-        <p class="close-confirmation">Download or import JSON backups between app copies. Importing replaces the data currently open in this app. A local backup from before Supabase sign-in is kept here if available.</p>
-        <input id="jsonImportFile" type="file" accept=".json,application/json" hidden />
-        <div class="dialog-actions">
-          <button class="button secondary" id="exportJsonButton" type="button">Download JSON</button>
-          <button class="button secondary" id="exportMigrationBackupButton" type="button" hidden>Download previous local backup</button>
-          <button class="button secondary" id="importJsonButton" type="button">Import JSON</button>
-          <button class="button secondary" value="cancel">Close</button>
         </div>
       </form>
     </dialog>

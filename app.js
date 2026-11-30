@@ -299,10 +299,13 @@ async function initializeSupabaseSession(session) {
     supabaseGarageId = membership.garage_id;
     const snapshot = await fetchSupabaseSnapshot();
     const localData = localStorage.getItem(STORAGE_KEY);
-    if (localData && !localStorage.getItem(SUPABASE_LOCAL_BACKUP_KEY)) {
+    const hasPreviousLocalRecords = Boolean(
+      localData && !localStorage.getItem(SUPABASE_LOCAL_BACKUP_KEY)
+    );
+    if (hasPreviousLocalRecords) {
       localStorage.setItem(SUPABASE_LOCAL_BACKUP_KEY, localData);
-      updateMigrationBackupButton();
     }
+    updateMigrationBackupButton();
     supabaseRevision = snapshot.revision;
     applySupabaseSnapshot(snapshot.data);
     supabaseReady = true;
@@ -311,8 +314,8 @@ async function initializeSupabaseSession(session) {
     document.getElementById("authDialog").close();
     document.querySelector("main").inert = false;
     subscribeToSupabaseChanges();
-    if (localData) {
-      showToast("Previous local records are preserved in Data transfer → Download previous local backup");
+    if (hasPreviousLocalRecords) {
+      showToast("Previous local records were backed up in this browser. Use Previous local backup to download them.");
     }
   } finally {
     supabaseSetupInProgress = false;
@@ -1736,14 +1739,6 @@ document.getElementById("excelBackupButton").addEventListener("click", () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   showToast("Excel backup downloaded");
 });
-document.getElementById("dataTransferButton").addEventListener("click", () => {
-  updateMigrationBackupButton();
-  document.getElementById("dataTransferDialog").showModal();
-});
-document.getElementById("exportJsonButton").addEventListener("click", () => {
-  downloadJsonBackup(store, `garage-workshop-data-${new Date().toISOString().slice(0, 10)}.json`);
-  showToast("JSON data backup downloaded");
-});
 document.getElementById("exportMigrationBackupButton").addEventListener("click", () => {
   const backup = localStorage.getItem(SUPABASE_LOCAL_BACKUP_KEY);
   if (!backup) {
@@ -1756,31 +1751,6 @@ document.getElementById("exportMigrationBackupButton").addEventListener("click",
     showToast("Previous local backup downloaded");
   } catch (error) {
     showToast(`Could not export previous local backup: ${error.message}`);
-  }
-});
-document.getElementById("importJsonButton").addEventListener("click", () =>
-  document.getElementById("jsonImportFile").click());
-document.getElementById("jsonImportFile").addEventListener("change", async event => {
-  const file = event.target.files[0];
-  event.target.value = "";
-  if (!file) return;
-  try {
-    const imported = JSON.parse(await file.text());
-    const validVehicles = imported && Array.isArray(imported.vehicles) &&
-      imported.vehicles.every(vehicle => vehicle && vehicle.id && vehicle.model && vehicle.identifier);
-    const validCases = imported && Array.isArray(imported.cases) &&
-      imported.cases.every(item => item && item.id && item.vehicleId && Array.isArray(item.tasks || []));
-    if (!validVehicles || !validCases) throw new Error("The file is not a valid Garage Workshop data backup.");
-    const confirmation = supabaseReady
-      ? "Importing this file replaces all shared garage data for every user. Continue?"
-      : "Importing this file replaces the data currently open in this app. Continue?";
-    if (!window.confirm(confirmation)) return;
-
-    applyImportedStore(imported);
-    document.getElementById("dataTransferDialog").close();
-    showToast(importSuccessMessage("Data"));
-  } catch (error) {
-    showToast(`Could not import JSON: ${error.message}`);
   }
 });
 document.getElementById("allCasesButton").addEventListener("click", () => {
