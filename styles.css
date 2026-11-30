@@ -195,6 +195,8 @@ blockquote { margin: 0; padding: 22px 28px 24px; color: #4e5753; font-family: Ge
 .form-grid { padding: 20px 22px 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .form-grid label { display: flex; flex-direction: column; gap: 8px; }
 .form-grid label:first-child { grid-row: span 2; }
+.findings-grid { grid-template-columns: 1fr; }
+.findings-grid label:first-child { grid-row: auto; }
 .form-grid label span, dialog label span { color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; }
 textarea, input {
   width: 100%; border: 1px solid var(--line); border-radius: 4px; background: #fbfcfb;

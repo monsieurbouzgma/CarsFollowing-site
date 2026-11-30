@@ -992,6 +992,17 @@ function deleteVehicle(id) {
   showToast(`Vehicle${linkedCases.length ? " and linked cases" : ""} deleted`);
 }
 
+function diagnosticConclusionFor(item) {
+  if (typeof item.diagnosticConclusion === "string" && item.diagnosticConclusion.trim()) {
+    return item.diagnosticConclusion;
+  }
+  return [
+    item.notes ? `Diagnostic notes:\n${item.notes}` : "",
+    item.cause ? `Cause found:\n${item.cause}` : "",
+    item.solution ? `Solution:\n${item.solution}` : ""
+  ].filter(Boolean).join("\n\n");
+}
+
 function renderDetail() {
   const item = getActiveCase();
   if (!item) return;
@@ -1007,9 +1018,7 @@ function renderDetail() {
   document.getElementById("detailEntryDate").textContent = formatDate(item.entryDate);
   document.getElementById("complaintText").textContent = `“${item.complaint}”`;
   renderFaultCodes(item);
-  document.getElementById("diagnosticNotes").value = item.notes || "";
-  document.getElementById("causeFound").value = item.cause || "";
-  document.getElementById("solution").value = item.solution || "";
+  document.getElementById("diagnosticConclusion").value = diagnosticConclusionFor(item);
   const closed = item.status === "closed";
   const badge = document.getElementById("statusBadge");
   badge.className = `status-badge ${closed ? "closed" : ""}`;
@@ -1207,14 +1216,14 @@ function createBackupWorkbook() {
       rows: [
         ["Case ID", "Case Number", "Vehicle ID", "Vehicle Model", "Plate / Identifier", "VIN",
           "Mileage (km)", "Entry Date", "Complaint", "Fault Codes", "Status", "Delivery Date",
-          "Diagnostic Notes", "Cause Found", "Solution"],
+          "Diagnostic Conclusion"],
         ...store.cases.map(item => {
           const vehicle = getVehicle(item.vehicleId);
           return [
             item.id, Number(item.number), item.vehicleId, vehicle?.model || "Unknown vehicle",
             vehicle?.identifier || "", vehicle?.vin || "", Number(item.mileage || 0),
             item.entryDate || "", item.complaint || "", normalizeFaultCodes(item.faultCodes).join(", "), item.status || "open",
-            item.deliveryDate || "", item.notes || "", item.cause || "", item.solution || ""
+            item.deliveryDate || "", diagnosticConclusionFor(item)
           ];
         })
       ]
@@ -1551,9 +1560,10 @@ async function parseExcelBackup(file) {
     faultCodes: excelTableColumn(casesTable, "Fault Codes", true),
     status: excelTableColumn(casesTable, "Status"),
     deliveryDate: excelTableColumn(casesTable, "Delivery Date"),
-    notes: excelTableColumn(casesTable, "Diagnostic Notes"),
-    cause: excelTableColumn(casesTable, "Cause Found"),
-    solution: excelTableColumn(casesTable, "Solution")
+    diagnosticConclusion: excelTableColumn(casesTable, "Diagnostic Conclusion", true),
+    notes: excelTableColumn(casesTable, "Diagnostic Notes", true),
+    cause: excelTableColumn(casesTable, "Cause Found", true),
+    solution: excelTableColumn(casesTable, "Solution", true)
   };
   const taskColumns = {
     caseId: excelTableColumn(tasksTable, "Case ID", true),
@@ -1602,6 +1612,7 @@ async function parseExcelBackup(file) {
       status,
       deliveryDate: excelDate(row, caseColumns.deliveryDate, "delivery date"),
       faultCodes: faultCodeText.split(/[,\r\n;]+/).map(code => code.trim()).filter(Boolean),
+      diagnosticConclusion: excelCell(row, caseColumns.diagnosticConclusion),
       notes: excelCell(row, caseColumns.notes),
       cause: excelCell(row, caseColumns.cause),
       solution: excelCell(row, caseColumns.solution),
@@ -1823,7 +1834,7 @@ document.getElementById("newCaseForm").addEventListener("submit", event => {
     mileage: Number(document.getElementById("newCaseMileage").value),
     entryDate: new Date().toISOString().slice(0, 10),
     complaint: document.getElementById("newCaseComplaint").value.trim(), faultCodes: [],
-    status: "open", deliveryDate: "", notes: "", cause: "", solution: "", tasks: []
+    status: "open", deliveryDate: "", diagnosticConclusion: "", notes: "", cause: "", solution: "", tasks: []
   };
   store.cases.push(item);
   saveStore();
@@ -1933,14 +1944,13 @@ document.getElementById("taskForm").addEventListener("submit", event => {
   showToast(isEditing ? "Task updated" : "Task added");
 });
 
-["diagnosticNotes", "causeFound", "solution"].forEach(id => {
-  document.getElementById(id).addEventListener("change", event => {
-    const item = getActiveCase();
-    if (id === "diagnosticNotes") item.notes = event.target.value;
-    if (id === "causeFound") item.cause = event.target.value;
-    if (id === "solution") item.solution = event.target.value;
-    saveStore();
-  });
+document.getElementById("diagnosticConclusion").addEventListener("change", event => {
+  const item = getActiveCase();
+  item.diagnosticConclusion = event.target.value;
+  item.notes = "";
+  item.cause = "";
+  item.solution = "";
+  saveStore();
 });
 
 document.getElementById("closeButton").addEventListener("click", () => {
@@ -1972,9 +1982,7 @@ document.getElementById("exportButton").addEventListener("click", () => {
     "", "FAULT CODES", normalizeFaultCodes(item.faultCodes).join("\n") || "Not recorded",
     "", "DIAGNOSIS TASKS",
     ...item.tasks.map(task => `- [${task.done ? "x" : " "}] ${task.name} - Result: ${task.result || "Not recorded"}${task.done ? ` - ${formatDate(task.completedAt, true)}` : ""}`),
-    "", "DIAGNOSTIC NOTES", item.notes || "Not recorded",
-    "", "CAUSE FOUND", item.cause || "Not recorded",
-    "", "SOLUTION", item.solution || "Not recorded",
+    "", "DIAGNOSTIC CONCLUSION", diagnosticConclusionFor(item) || "Not recorded",
     "", `Delivery date: ${item.deliveryDate ? formatDate(item.deliveryDate) : "Not delivered"}`
   ].join("\n");
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
