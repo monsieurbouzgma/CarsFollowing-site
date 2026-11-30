@@ -305,7 +305,6 @@ async function initializeSupabaseSession(session) {
     if (hasPreviousLocalRecords) {
       localStorage.setItem(SUPABASE_LOCAL_BACKUP_KEY, localData);
     }
-    updateMigrationBackupButton();
     supabaseRevision = snapshot.revision;
     applySupabaseSnapshot(snapshot.data);
     supabaseReady = true;
@@ -315,7 +314,7 @@ async function initializeSupabaseSession(session) {
     document.querySelector("main").inert = false;
     subscribeToSupabaseChanges();
     if (hasPreviousLocalRecords) {
-      showToast("Previous local records were backed up in this browser. Use Previous local backup to download them.");
+      showToast("Previous local records were preserved in this browser.");
     }
   } finally {
     supabaseSetupInProgress = false;
@@ -548,20 +547,6 @@ function updateAccountButton(email) {
   button.textContent = email ? email.slice(0, 2).toUpperCase() : "WS";
   button.title = email ? `Signed in as ${email}. Click to sign out.` : "Workshop account";
   button.setAttribute("aria-label", email ? `Sign out ${email}` : "Workshop account");
-}
-function updateMigrationBackupButton() {
-  document.getElementById("exportMigrationBackupButton").hidden =
-    !localStorage.getItem(SUPABASE_LOCAL_BACKUP_KEY);
-}
-function downloadJsonBackup(data, filename) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {
-    type: "application/json;charset=utf-8"
-  }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 async function performSupabaseAuth(action) {
   if (!supabaseClient) return;
@@ -1738,20 +1723,6 @@ document.getElementById("excelBackupButton").addEventListener("click", () => {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   showToast("Excel backup downloaded");
-});
-document.getElementById("exportMigrationBackupButton").addEventListener("click", () => {
-  const backup = localStorage.getItem(SUPABASE_LOCAL_BACKUP_KEY);
-  if (!backup) {
-    updateMigrationBackupButton();
-    return;
-  }
-  try {
-    downloadJsonBackup(JSON.parse(backup),
-      `garage-workshop-pre-supabase-${new Date().toISOString().slice(0, 10)}.json`);
-    showToast("Previous local backup downloaded");
-  } catch (error) {
-    showToast(`Could not export previous local backup: ${error.message}`);
-  }
 });
 document.getElementById("allCasesButton").addEventListener("click", () => {
   selectedVehicleId = null;

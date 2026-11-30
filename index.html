@@ -39,7 +39,6 @@
               <button class="button secondary" id="excelImportButton" type="button">↑ Import Excel</button>
               <button class="button secondary" id="excelBackupButton" type="button">↓ Excel backup</button>
               <input id="excelImportFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden />
-              <button class="button secondary" id="exportMigrationBackupButton" type="button" hidden>↓ Previous local backup</button>
               <button class="button secondary" id="newVehicleButton" type="button">+ New vehicle</button>
               <button class="button primary" id="newCaseButton" type="button">+ New case</button>
             </div>
@@ -235,7 +234,7 @@
       <form method="dialog" id="vehicleForm">
         <div class="dialog-heading">
           <div><span class="eyebrow">VEHICLE</span><h2>New vehicle</h2></div>
-          <button class="close-dialog" value="cancel" aria-label="Close">×</button>
+          <button class="close-dialog" value="cancel" formnovalidate aria-label="Close">×</button>
         </div>
         <div class="dialog-grid form-grid">
           <label><span>Model</span><input id="vehicleModelInput" required placeholder="Soueast or Exeed model" /></label>
@@ -243,7 +242,7 @@
         </div>
         <p id="vehicleReuseMessage" class="close-confirmation" hidden></p>
         <div class="dialog-actions">
-          <button class="button secondary" value="cancel">Cancel</button>
+          <button class="button secondary" value="cancel" formnovalidate>Cancel</button>
           <button class="button primary" value="default">Add vehicle</button>
         </div>
       </form>
