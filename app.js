@@ -1010,6 +1010,24 @@ function renderVehicles() {
 }
 
 function renderTechnicalIssues() {
+  const issuesList = document.getElementById("issuesList");
+  if (!issuesList) return;
+  if (!document.getElementById("technicalIssuesTable") || !document.getElementById("issuesTable")) {
+    issuesList.classList.add("table-card");
+    issuesList.innerHTML = `
+      <table id="technicalIssuesTable" class="technical-issues-table">
+        <thead><tr><th>Vehicles</th><th>Technical problem</th><th>Tasks</th><th>Actions</th></tr></thead>
+        <tbody id="issuesTable"></tbody>
+      </table>`;
+  }
+  if (!document.getElementById("emptyIssues")) {
+    const emptyState = document.createElement("div");
+    emptyState.id = "emptyIssues";
+    emptyState.className = "empty-state";
+    emptyState.hidden = true;
+    emptyState.textContent = "No technical issues recorded.";
+    issuesList.append(emptyState);
+  }
   const search = document.getElementById("issueSearch").value.trim().toLowerCase();
   const groups = new Map();
 
