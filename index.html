@@ -105,8 +105,15 @@
             </label>
             <span id="issueCount" class="result-count"></span>
           </div>
-          <div id="issuesList" class="issues-list"></div>
-          <div id="emptyIssues" class="empty-state table-card" hidden>No technical issues recorded.</div>
+          <div id="issuesList" class="table-card">
+            <table id="technicalIssuesTable" class="technical-issues-table">
+              <thead>
+                <tr><th>Vehicles</th><th>Technical problem</th><th>Tasks</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="issuesTable"></tbody>
+            </table>
+            <div id="emptyIssues" class="empty-state" hidden>No technical issues recorded.</div>
+          </div>
         </section>
 
         <section id="issueDetailView" class="view" hidden>

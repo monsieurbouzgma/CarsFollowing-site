@@ -1048,33 +1048,46 @@ function renderTechnicalIssues() {
   document.getElementById("issueCount").textContent =
     `${issues.length} ${issues.length === 1 ? "issue" : "issues"}`;
   document.getElementById("emptyIssues").hidden = issues.length !== 0;
-  document.getElementById("issuesList").innerHTML = issues.map(issue => {
-    const description = Array.from(issue.descriptions.values()).join(" · ");
+  document.getElementById("technicalIssuesTable").hidden = issues.length === 0;
+  document.getElementById("issuesTable").innerHTML = issues.map(issue => {
     const vehicleEntries = Array.from(issue.vehicles.values());
+    const issueRecord = getTechnicalIssue(issue.name);
+    const description = Array.from(issue.descriptions.values()).join(" · ") || issueRecord?.description || "";
+    const tasks = issueRecord?.tasks || [];
+    const completedTasks = tasks.filter(task => task.done).length;
     return `
-      <article class="issue-card" data-issue-name="${escapeHtml(issue.name)}" tabindex="0" role="button" aria-label="Open ${escapeHtml(issue.name)} technical issue">
-        <div class="issue-card-heading">
-          <div>
-            <h2>${escapeHtml(issue.name)}</h2>
-            <p class="issue-description">${escapeHtml(description || "No problem description recorded")}</p>
-          </div>
-          <span class="issue-count">${vehicleEntries.length} ${vehicleEntries.length === 1 ? "vehicle" : "vehicles"}</span>
-        </div>
-        <div class="issue-vehicles">
-          ${vehicleEntries.map(entry => `
-            <div class="issue-vehicle">
-              <div>
-                <strong>${escapeHtml(entry.vehicle.model)}</strong>
-                <span class="issue-vin">VIN: ${escapeHtml(entry.vehicle.vin || entry.vehicle.identifier || "—")}</span>
-                ${entry.cases.map(item => `
-                  <button class="issue-open-case" type="button" data-case-id="${escapeHtml(item.id)}">Open case #${item.number}</button>
-                `).join("")}
-              </div>
-              <button class="issue-card-open" type="button" data-issue-name="${escapeHtml(issue.name)}">Open issue</button>
-            </div>`).join("")}
-        </div>
-      </article>`;
+      <tr class="technical-issue-row" data-issue-name="${escapeHtml(issue.name)}" tabindex="0">
+        <td><span class="issue-count">${vehicleEntries.length} ${vehicleEntries.length === 1 ? "vehicle" : "vehicles"}</span></td>
+        <td class="technical-issue-cell">
+          <strong>${escapeHtml(issue.name)}</strong>
+          ${description ? `<span class="technical-issue-description">${escapeHtml(description)}</span>` : ""}
+        </td>
+        <td><span class="task-count">${completedTasks}/${tasks.length}</span></td>
+        <td class="issue-actions-cell">
+          <button class="button secondary issue-open-button" type="button" data-issue-name="${escapeHtml(issue.name)}">Open issue</button>
+          <button class="button icon-only delete-technical-issue-button" type="button" data-issue-name="${escapeHtml(issue.name)}" aria-label="Delete technical issue" title="Delete technical issue">${deleteIcon}</button>
+        </td>
+      </tr>`;
   }).join("");
+}
+
+function deleteTechnicalIssue(name) {
+  const key = technicalIssueKey(name);
+  const issue = getTechnicalIssue(name);
+  if (!issue) return;
+  const confirmation = `${issue.name}\n\n${translateText("Deleting this issue also removes its tag from all linked cases and deletes its shared tasks. Continue?")}`;
+  if (!window.confirm(confirmation)) return;
+
+  store.cases.forEach(item => {
+    item.problemTags = normalizeProblemTags(item.problemTags)
+      .filter(tag => technicalIssueKey(tag.name) !== key);
+  });
+  store.technicalIssues = normalizeTechnicalIssues(store.technicalIssues)
+    .filter(entry => technicalIssueKey(entry.name) !== key);
+  saveStore();
+  renderTechnicalIssues();
+  renderCases();
+  showToast("Technical issue deleted");
 }
 
 function showView(name) {
@@ -2057,15 +2070,24 @@ function openIssueTaskDialog(task = null) {
 }
 document.getElementById("issueSearch").addEventListener("input", renderTechnicalIssues);
 document.getElementById("issuesList").addEventListener("click", event => {
-  const button = event.target.closest(".issue-open-case");
-  if (button) openCase(button.dataset.caseId);
-  const card = event.target.closest(".issue-card");
-  if (card && !event.target.closest(".issue-open-case")) openTechnicalIssue(card.dataset.issueName);
+  const deleteButton = event.target.closest(".delete-technical-issue-button");
+  if (deleteButton) {
+    deleteTechnicalIssue(deleteButton.dataset.issueName);
+    return;
+  }
+  const openButton = event.target.closest(".issue-open-button");
+  if (openButton) {
+    openTechnicalIssue(openButton.dataset.issueName);
+    return;
+  }
+  const row = event.target.closest(".technical-issue-row");
+  if (row) openTechnicalIssue(row.dataset.issueName);
 });
 document.getElementById("issuesList").addEventListener("keydown", event => {
   if (event.key !== "Enter" && event.key !== " ") return;
-  const card = event.target.closest(".issue-card");
-  if (card) openTechnicalIssue(card.dataset.issueName);
+  if (event.target.closest("button")) return;
+  const row = event.target.closest(".technical-issue-row");
+  if (row) openTechnicalIssue(row.dataset.issueName);
 });
 document.getElementById("backToIssues").addEventListener("click", () => {
   showView("issues");
@@ -2413,16 +2435,20 @@ const UI_TRANSLATIONS = {
     "WORKSHOP": "ATELIER", "All cases": "Tous les dossiers", "↑ Import Excel": "↑ Importer Excel",
     "↓ Excel backup": "↓ Sauvegarde Excel", "+ New vehicle": "+ Nouveau véhicule",
     "+ New case": "+ Nouveau dossier", "Search model, plate or complaint": "Rechercher modèle, immatriculation ou plainte",
-    "Vehicle": "Véhicule", "VIN": "VIN", "Complaint": "Plainte", "Entry date": "Date d’entrée",
+    "Vehicle": "Véhicule", "Vehicles": "Véhicules", "VIN": "VIN", "Complaint": "Plainte", "Entry date": "Date d’entrée",
     "Tasks": "Tâches", "Status": "Statut", "Actions": "Actions",
     "No cases match your search.": "Aucun dossier ne correspond à votre recherche.",
     "Open cases": "Dossiers ouverts", "No vehicles yet.": "Aucun véhicule pour le moment.",
     "WORKSHOP KNOWLEDGE": "BASE DE CONNAISSANCES", "Technical issues": "Problèmes techniques",
+    "Technical problem": "Problème technique",
     "Search issue, vehicle or VIN": "Rechercher un problème, un véhicule ou un VIN",
     "No technical issues recorded.": "Aucun problème technique enregistré.",
     "SHARED TECHNICAL ISSUE": "PROBLÈME TECHNIQUE PARTAGÉ", "Technical issue": "Problème technique",
     "← Technical issues": "← Problèmes techniques", "Technical issue tasks": "Tâches du problème technique",
     "Linked vehicles": "Véhicules associés", "Open issue": "Ouvrir le problème",
+    "Delete technical issue": "Supprimer le problème technique",
+    "Deleting this issue also removes its tag from all linked cases and deletes its shared tasks. Continue?": "La suppression retire aussi son étiquette de tous les dossiers associés et supprime ses tâches partagées. Continuer ?",
+    "Technical issue deleted": "Problème technique supprimé",
     "No problem description recorded": "Aucune description du problème",
     "No tasks recorded for this issue yet.": "Aucune tâche enregistrée pour ce problème.",
     "REPAIR ORDER": "ORDRE DE RÉPARATION", "In diagnosis": "En diagnostic",
@@ -2494,15 +2520,19 @@ const UI_TRANSLATIONS = {
     "All cases": "كل الحالات", "↑ Import Excel": "↑ استيراد Excel", "↓ Excel backup": "↓ نسخة Excel احتياطية",
     "+ New vehicle": "+ مركبة جديدة", "+ New case": "+ حالة جديدة",
     "Search model, plate or complaint": "ابحث عن الطراز أو اللوحة أو الشكوى",
-    "Vehicle": "المركبة", "VIN": "رقم الهيكل", "Complaint": "الشكوى", "Entry date": "تاريخ الدخول",
+    "Vehicle": "المركبة", "Vehicles": "المركبات", "VIN": "رقم الهيكل", "Complaint": "الشكوى", "Entry date": "تاريخ الدخول",
     "Tasks": "المهام", "Status": "الحالة", "Actions": "الإجراءات",
     "No cases match your search.": "لا توجد حالات تطابق البحث.", "Open cases": "الحالات المفتوحة",
     "No vehicles yet.": "لا توجد مركبات بعد.", "WORKSHOP KNOWLEDGE": "قاعدة معارف الورشة",
+    "Technical problem": "المشكلة التقنية",
     "Search issue, vehicle or VIN": "ابحث عن المشكلة أو المركبة أو رقم الهيكل",
     "No technical issues recorded.": "لا توجد مشكلات تقنية مسجلة.",
     "SHARED TECHNICAL ISSUE": "مشكلة تقنية مشتركة", "Technical issue": "مشكلة تقنية",
     "← Technical issues": "← المشكلات التقنية", "Technical issue tasks": "مهام المشكلة التقنية",
     "Linked vehicles": "المركبات المرتبطة", "Open issue": "فتح المشكلة",
+    "Delete technical issue": "حذف المشكلة التقنية",
+    "Deleting this issue also removes its tag from all linked cases and deletes its shared tasks. Continue?": "سيؤدي حذف هذه المشكلة أيضًا إلى إزالة وسمها من جميع الحالات المرتبطة وحذف مهامها المشتركة. هل تريد المتابعة؟",
+    "Technical issue deleted": "تم حذف المشكلة التقنية",
     "No problem description recorded": "لا يوجد وصف مسجل للمشكلة",
     "No tasks recorded for this issue yet.": "لا توجد مهام مسجلة لهذه المشكلة بعد.",
     "REPAIR ORDER": "أمر الإصلاح", "In diagnosis": "قيد التشخيص", "↓ Export .txt": "↓ تصدير .txt",

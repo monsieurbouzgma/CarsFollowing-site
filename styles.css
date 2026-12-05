@@ -220,18 +220,20 @@ blockquote { margin: 0; padding: 22px 28px 24px; color: #4e5753; font-family: Ge
 .problem-remove { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 16px; line-height: 1; }
 .problem-remove:hover { color: var(--danger); }
 
-.issues-list { display: grid; gap: 16px; }
-.issue-card { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
-.issue-card-heading { display: flex; justify-content: space-between; gap: 16px; padding: 18px 22px; border-bottom: 1px solid var(--line); }
-.issue-card-heading h2 { margin: 0 0 5px; font-family: Georgia, serif; font-size: 20px; }
-.issue-description { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-.issue-count { align-self: flex-start; padding: 5px 9px; border-radius: 20px; background: var(--green-soft); color: var(--green); font-size: 10px; font-weight: 800; white-space: nowrap; }
-.issue-vehicles { padding: 8px 22px 20px; }
-.issue-vehicle { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 18px; padding: 16px 0; border-bottom: 1px solid #edf0ed; }
-.issue-vehicle:last-child { border-bottom: 0; }
-.issue-vehicle strong { display: block; font-size: 13px; }
-.issue-vin { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; }
-.issue-open-case { border: 0; margin-top: 8px; padding: 0; background: none; color: var(--green); font-size: 11px; font-weight: 800; }
+.technical-issues-table th:first-child { width: 18%; }
+.technical-issues-table th:nth-child(2) { width: 48%; }
+.technical-issues-table th:nth-child(3) { width: 14%; }
+.technical-issues-table th:last-child { width: 20%; }
+.technical-issue-row { cursor: pointer; }
+.technical-issue-row:hover { background: #fafbf9; }
+body.dark .technical-issue-row:hover { background: #252d28; }
+.issue-count { display: inline-flex; padding: 5px 9px; border-radius: 20px; background: var(--green-soft); color: var(--green); font-size: 10px; font-weight: 800; white-space: nowrap; }
+.technical-issue-cell strong, .technical-issue-description { display: block; }
+.technical-issue-cell strong { font-size: 13px; }
+.technical-issue-description { margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.issue-actions-cell { width: 128px; text-align: right; white-space: nowrap; }
+.issue-open-button { height: 32px; padding: 0 10px; }
+.issue-actions-cell .button.icon-only { width: 32px; height: 32px; margin-left: 5px; }
 .issue-task-list { display: grid; gap: 7px; }
 .issue-task { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: start; gap: 8px; font-size: 11px; }
 .issue-task-status { color: var(--green); font-weight: 900; }
@@ -246,11 +248,6 @@ blockquote { margin: 0; padding: 22px 28px 24px; color: #4e5753; font-family: Ge
 .issue-task-remove { color: var(--muted); font-size: 16px; line-height: 1; }
 .issue-task-remove:hover { color: var(--danger); }
 .issue-task-add { margin-top: 10px; padding: 0; }
-.issue-card { cursor: pointer; }
-.issue-card-open {
-  border: 0; padding: 0; background: none; color: var(--green);
-  font-size: 11px; font-weight: 800;
-}
 .issue-detail-grid { margin-top: 28px; }
 .issue-detail-vehicles { display: grid; gap: 10px; }
 .issue-detail-vehicle {
@@ -355,7 +352,5 @@ body.dark input, body.dark textarea { background: #1b211e; }
   table { min-width: 760px; }
   .new-case-grid { grid-template-columns: 1fr; }
   .new-case-grid .full-field { grid-column: auto; }
-  .issue-card-heading { display: block; }
-  .issue-count { display: inline-block; margin-top: 10px; }
-  .issue-vehicle { grid-template-columns: 1fr; }
+  .technical-issues-table { min-width: 700px; }
 }
