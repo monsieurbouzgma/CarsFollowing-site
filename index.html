@@ -19,9 +19,18 @@
         <nav class="topnav" aria-label="Primary navigation">
           <button class="nav-link active" data-view="cases">Cases</button>
           <button class="nav-link" data-view="vehicles">Vehicles</button>
+          <button class="nav-link" data-view="issues">Technical issues</button>
         </nav>
         <div class="top-actions">
           <span id="syncStatus" class="sync-status" role="status" aria-live="polite">Local only</span>
+          <label class="language-control" title="Change language">
+            <span aria-hidden="true">🌐</span>
+            <select id="languageSelect" aria-label="Language">
+              <option value="en">English</option>
+              <option value="fr">Français</option>
+              <option value="ar">العربية</option>
+            </select>
+          </label>
           <button class="icon-button" id="themeToggle" type="button" aria-label="Toggle theme">◐</button>
           <button class="avatar" id="accountButton" type="button" title="Sign out" aria-label="Account">WS</button>
         </div>
@@ -85,12 +94,56 @@
           </div>
         </section>
 
+        <section id="issuesView" class="view" hidden>
+          <div class="page-heading">
+            <div><span class="eyebrow">WORKSHOP KNOWLEDGE</span><h1>Technical issues</h1></div>
+          </div>
+          <div class="toolbar">
+            <label class="search-box">
+              <span aria-hidden="true">⌕</span>
+              <input id="issueSearch" type="search" placeholder="Search issue, vehicle or VIN" />
+            </label>
+            <span id="issueCount" class="result-count"></span>
+          </div>
+          <div id="issuesList" class="issues-list"></div>
+          <div id="emptyIssues" class="empty-state table-card" hidden>No technical issues recorded.</div>
+        </section>
+
+        <section id="issueDetailView" class="view" hidden>
+          <button class="back-button" id="backToIssues" type="button">← Technical issues</button>
+          <div class="case-header">
+            <div>
+              <div class="eyebrow">SHARED TECHNICAL ISSUE</div>
+              <h1 id="issueDetailTitle">Technical issue</h1>
+              <p id="issueDetailDescription"></p>
+            </div>
+          </div>
+          <div class="content-grid issue-detail-grid">
+            <section class="card">
+              <div class="card-heading">
+                <div>
+                  <span class="section-number">01</span>
+                  <h2>Technical issue tasks</h2>
+                </div>
+                <button class="text-button" type="button" id="addIssueTaskButton">+ Add task</button>
+              </div>
+              <div id="issueDetailTaskList" class="task-list"></div>
+            </section>
+            <aside class="side-column">
+              <section class="card vehicle-card">
+                <h2>Linked vehicles</h2>
+                <div id="issueDetailVehicles" class="issue-detail-vehicles"></div>
+              </section>
+            </aside>
+          </div>
+        </section>
+
         <section id="detailView" class="view" hidden>
           <button class="back-button" id="backToCases" type="button">← All cases</button>
           <div class="case-header">
             <div>
-              <div class="eyebrow">REPAIR ORDER <span id="caseNumber"></span></div>
-              <h1 id="vehicleTitle"></h1>
+              <div class="eyebrow">REPAIR ORDER <span id="caseNumber">#1048</span></div>
+              <h1 id="vehicleTitle">Vehicle details</h1>
               <p id="vehicleMeta"></p>
             </div>
             <div class="status-actions">
@@ -110,7 +163,7 @@
                 </div>
                 <button class="text-button" type="button" id="editEntryButton">Edit</button>
               </div>
-              <blockquote id="complaintText"></blockquote>
+              <blockquote id="complaintText">“Bluetooth calls are poor quality. The customer cannot be heard clearly and the signal cuts in and out.”</blockquote>
             </section>
 
             <section class="card">
@@ -130,6 +183,19 @@
               <div class="card-heading">
                 <div>
                   <span class="section-number">03</span>
+                  <h2>Technical problems</h2>
+                </div>
+              </div>
+              <div class="problem-editor">
+                <div id="problemList" class="problem-list"></div>
+                <button class="button secondary" type="button" id="addProblemButton">+ Add problem</button>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-heading">
+                <div>
+                  <span class="section-number">04</span>
                   <h2>Diagnosis tasks</h2>
                 </div>
                 <button class="text-button" type="button" id="addTaskButton">+ Add task</button>
@@ -140,7 +206,7 @@
             <section class="card">
               <div class="card-heading">
                 <div>
-                  <span class="section-number">04</span>
+                  <span class="section-number">05</span>
                   <h2>Findings &amp; conclusion</h2>
                 </div>
               </div>
@@ -157,11 +223,11 @@
             <section class="card vehicle-card">
               <h2>Vehicle details</h2>
               <dl>
-                <div><dt>Model</dt><dd id="detailModel"></dd></div>
-                <div><dt>Plate</dt><dd id="detailPlate"></dd></div>
-                <div><dt>VIN</dt><dd id="detailVin"></dd></div>
-                <div><dt>Mileage</dt><dd id="detailMileage"></dd></div>
-                <div><dt>Entry date</dt><dd id="detailEntryDate"></dd></div>
+                <div><dt>Model</dt><dd id="detailModel">—</dd></div>
+                <div><dt>Plate</dt><dd id="detailPlate">CA 7421</dd></div>
+                <div><dt>VIN</dt><dd id="detailVin">—</dd></div>
+                <div><dt>Mileage</dt><dd id="detailMileage">48,320 km</dd></div>
+                <div><dt>Entry date</dt><dd id="detailEntryDate">14 Nov 2026</dd></div>
               </dl>
               <button class="button full" type="button" id="editVehicleButton">Edit vehicle</button>
             </section>
@@ -250,6 +316,8 @@
           <label><span>Vehicle</span><select id="newCaseVehicle" required></select></label>
           <label><span>Mileage (optional)</span><input id="newCaseMileage" type="number" placeholder="48,320" /></label>
           <label class="full-field"><span>Customer complaint</span><textarea id="newCaseComplaint" rows="4" required placeholder="Describe the problem in the customer's words"></textarea></label>
+          <label><span>Technical problem tag (optional)</span><input id="newCaseProblemName" placeholder="e.g. Bluetooth microphone" /></label>
+          <label><span>Problem description (optional)</span><textarea id="newCaseProblemDescription" rows="2" placeholder="Describe the technical issue"></textarea></label>
         </div>
         <div class="dialog-actions">
           <button class="button secondary" value="cancel" formnovalidate>Cancel</button>
@@ -269,6 +337,36 @@
         <div class="dialog-actions">
           <button class="button secondary" value="cancel" formnovalidate>Cancel</button>
           <button class="button primary" id="saveTaskButton" value="default">Add task</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="problemDialog">
+      <form method="dialog" id="problemForm">
+        <div class="dialog-heading">
+          <div><span class="eyebrow">TECHNICAL ISSUE</span><h2 id="problemDialogTitle">Add problem</h2></div>
+          <button class="close-dialog" value="cancel" formnovalidate aria-label="Close">×</button>
+        </div>
+        <label class="task-name-field"><span>Tag name</span><input id="problemNameInput" required placeholder="e.g. Bluetooth microphone" /></label>
+        <label class="task-result-field"><span>Problem description</span><textarea id="problemDescriptionInput" rows="4" placeholder="Describe the technical problem"></textarea></label>
+        <div class="dialog-actions">
+          <button class="button secondary" value="cancel" formnovalidate>Cancel</button>
+          <button class="button primary" id="saveProblemButton" value="default">Save problem</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="issueTaskDialog">
+      <form method="dialog" id="issueTaskForm">
+        <div class="dialog-heading">
+          <div><span class="eyebrow" id="issueTaskEyebrow">TECHNICAL ISSUE TASK</span><h2 id="issueTaskDialogTitle">Add task</h2></div>
+          <button class="close-dialog" value="cancel" formnovalidate aria-label="Close">×</button>
+        </div>
+        <label class="task-name-field"><span>Task name</span><input id="issueTaskNameInput" required /></label>
+        <label class="task-result-field"><span>Result / notes</span><textarea id="issueTaskResultInput" rows="3" placeholder="Record the result or findings"></textarea></label>
+        <div class="dialog-actions">
+          <button class="button secondary" value="cancel" formnovalidate>Cancel</button>
+          <button class="button primary" id="saveIssueTaskButton" value="default">Save task</button>
         </div>
       </form>
     </dialog>

@@ -2,16 +2,21 @@ const STORAGE_KEY = "garage-cases-v2";
 const LAN_PENDING_KEY = `${STORAGE_KEY}-lan-pending`;
 const SUPABASE_LOCAL_BACKUP_KEY = `${STORAGE_KEY}-pre-supabase`;
 const deleteIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>';
+let currentLanguage = ["en", "fr", "ar"].includes(localStorage.getItem("garage-language"))
+  ? localStorage.getItem("garage-language")
+  : "en";
 
-const seed = {
-  vehicles: [],
-  cases: []
-};
+const seed = { vehicles: [], cases: [], technicalIssues: [] };
 
 let store = loadStore();
 let activeCaseId = null;
 let selectedVehicleId = null;
 let editingTaskId = null;
+let editingProblemId = null;
+let editingIssueTaskId = null;
+let activeIssueTaskKey = "";
+let activeIssueVehicleId = "";
+let activeTechnicalIssueKey = "";
 let sharedRevision = 0;
 let sharedReady = false;
 let sharedSaveInProgress = false;
@@ -48,7 +53,13 @@ let supabaseErrorMessage = "";
 function loadStore() {
   try {
     const data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || structuredClone(seed);
-    data.cases.forEach(item => { item.faultCodes = normalizeFaultCodes(item.faultCodes); });
+    data.vehicles = Array.isArray(data.vehicles) ? data.vehicles : [];
+    data.technicalIssues = normalizeTechnicalIssues(data.technicalIssues);
+    data.vehicles.forEach(vehicle => { vehicle.issueTasks = normalizeIssueTasks(vehicle.issueTasks); });
+    data.cases.forEach(item => {
+      item.faultCodes = normalizeFaultCodes(item.faultCodes);
+      item.problemTags = normalizeProblemTags(item.problemTags);
+    });
     return data;
   }
   catch { return structuredClone(seed); }
@@ -56,6 +67,64 @@ function loadStore() {
 function normalizeFaultCodes(value) {
   const codes = Array.isArray(value) ? value : typeof value === "string" ? value.split(/\r?\n/) : [];
   return codes.map(code => String(code ?? "").trim()).filter(Boolean);
+}
+function normalizeProblemTags(value) {
+  if (!Array.isArray(value)) return [];
+  return value.map((tag, index) => {
+    if (typeof tag === "string") {
+      return { id: `p-${index}-${tag}`, name: tag.trim(), description: "" };
+    }
+    return {
+      id: String(tag?.id || `p-${index}-${tag?.name || ""}`),
+      name: String(tag?.name || "").trim(),
+      description: String(tag?.description || "").trim()
+    };
+  }).filter(tag => tag.name);
+}
+function normalizeIssueTasks(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result = {};
+  Object.entries(value).forEach(([key, tasks]) => {
+    if (!Array.isArray(tasks)) return;
+    result[key] = tasks.map((task, index) => ({
+      id: String(task?.id || `it-${index}-${Date.now()}`),
+      name: String(task?.name || "").trim(),
+      result: String(task?.result || "").trim(),
+      done: Boolean(task?.done),
+      completedAt: String(task?.completedAt || "")
+    })).filter(task => task.name);
+  });
+  return result;
+}
+function normalizeTechnicalIssues(value) {
+  if (!Array.isArray(value)) return [];
+  return value.map((issue, index) => ({
+    id: String(issue?.id || `ti-${index}-${issue?.name || ""}`),
+    name: String(issue?.name || "").trim(),
+    description: String(issue?.description || "").trim(),
+    tasks: normalizeIssueTasks({ tasks: Array.isArray(issue?.tasks) ? issue.tasks : [] }).tasks || []
+  })).filter(issue => issue.name);
+}
+function technicalIssueKey(name) {
+  return normalize(name);
+}
+function getTechnicalIssue(name) {
+  const key = technicalIssueKey(name);
+  return (store.technicalIssues || []).find(issue => technicalIssueKey(issue.name) === key);
+}
+function ensureTechnicalIssue(name, description = "") {
+  store.technicalIssues = normalizeTechnicalIssues(store.technicalIssues);
+  let issue = getTechnicalIssue(name);
+  if (!issue) {
+    issue = { id: `ti-${Date.now()}`, name: String(name).trim(), description: String(description).trim(), tasks: [] };
+    store.technicalIssues.push(issue);
+  } else if (description && !issue.description) {
+    issue.description = String(description).trim();
+  }
+  return issue;
+}
+function issueTaskKey(name) {
+  return normalize(name);
 }
 function sharedScriptAvailable() {
   return typeof google !== "undefined" && google.script && google.script.run;
@@ -87,14 +156,17 @@ function applySharedSnapshot(snapshot) {
   }
   data.cases.forEach(item => {
     item.faultCodes = normalizeFaultCodes(item.faultCodes);
+    item.problemTags = normalizeProblemTags(item.problemTags);
     item.tasks = Array.isArray(item.tasks) ? item.tasks : [];
     item.tasks.forEach(task => { task.result = task.result || ""; });
   });
   store = data;
+  store.technicalIssues = normalizeTechnicalIssues(store.technicalIssues);
   sharedRevision = Number(snapshot.revision) || 0;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   renderCases();
   renderVehicles();
+  renderTechnicalIssues();
   if (activeCaseId && getActiveCase()) renderDetail();
 }
 function hasActiveEditor() {
@@ -333,9 +405,11 @@ async function fetchSupabaseSnapshot() {
   }
   snapshot.cases.forEach(item => {
     item.faultCodes = normalizeFaultCodes(item.faultCodes);
+    item.problemTags = normalizeProblemTags(item.problemTags);
     item.tasks = Array.isArray(item.tasks) ? item.tasks : [];
     item.tasks.forEach(task => { task.result = task.result || ""; });
   });
+  snapshot.technicalIssues = normalizeTechnicalIssues(snapshot.technicalIssues);
   return { revision, data: snapshot };
 }
 function applySupabaseSnapshot(data) {
@@ -345,10 +419,12 @@ function applySupabaseSnapshot(data) {
   }
   data.cases.forEach(item => {
     item.faultCodes = normalizeFaultCodes(item.faultCodes);
+    item.problemTags = normalizeProblemTags(item.problemTags);
     item.tasks = Array.isArray(item.tasks) ? item.tasks : [];
     item.tasks.forEach(task => { task.result = task.result || ""; });
   });
   store = data;
+  store.technicalIssues = normalizeTechnicalIssues(store.technicalIssues);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   if (selectedVehicleId && !getVehicle(selectedVehicleId)) selectedVehicleId = null;
   if (activeCaseId && !getActiveCase()) {
@@ -361,11 +437,13 @@ function applySupabaseSnapshot(data) {
     : "Cases";
   renderCases();
   renderVehicles();
+  renderTechnicalIssues();
   if (activeCaseId) renderDetail();
 }
 function serializeSupabaseStore() {
   return {
     vehicles: store.vehicles,
+    technicalIssues: normalizeTechnicalIssues(store.technicalIssues),
     cases: store.cases.map(item => ({
       ...item,
       faultCodes: normalizeFaultCodes(item.faultCodes),
@@ -834,10 +912,12 @@ function applyLanSnapshot(data) {
   }
   data.cases.forEach(item => {
     item.faultCodes = normalizeFaultCodes(item.faultCodes);
+    item.problemTags = normalizeProblemTags(item.problemTags);
     item.tasks = Array.isArray(item.tasks) ? item.tasks : [];
     item.tasks.forEach(task => { task.result = task.result || ""; });
   });
   store = data;
+  store.technicalIssues = normalizeTechnicalIssues(store.technicalIssues);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   if (selectedVehicleId && !getVehicle(selectedVehicleId)) selectedVehicleId = null;
   if (activeCaseId && !getActiveCase()) {
@@ -850,6 +930,7 @@ function applyLanSnapshot(data) {
     : "Cases";
   renderCases();
   renderVehicles();
+  renderTechnicalIssues();
   if (activeCaseId) renderDetail();
 }
 function applyDeferredLanMessage() {
@@ -876,7 +957,8 @@ function normalize(value) { return value.trim().toUpperCase().replace(/[\s-]+/g,
 function formatDate(value, withTime = false) {
   if (!value) return "";
   const date = new Date(value.includes("T") ? value : `${value}T12:00:00`);
-  return new Intl.DateTimeFormat("en-GB", withTime
+  const locale = currentLanguage === "fr" ? "fr-FR" : currentLanguage === "ar" ? "ar" : "en-GB";
+  return new Intl.DateTimeFormat(locale, withTime
     ? { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }
     : { day: "2-digit", month: "short", year: "numeric" }).format(date).replace(",", " ·");
 }
@@ -927,8 +1009,76 @@ function renderVehicles() {
   document.getElementById("emptyVehicles").hidden = store.vehicles.length !== 0;
 }
 
+function renderTechnicalIssues() {
+  const search = document.getElementById("issueSearch").value.trim().toLowerCase();
+  const groups = new Map();
+
+  store.cases.forEach(item => {
+    item.problemTags = normalizeProblemTags(item.problemTags);
+    item.problemTags.forEach(tag => {
+      const key = tag.name.trim().toLowerCase();
+      if (!key) return;
+      ensureTechnicalIssue(tag.name, tag.description);
+      if (!groups.has(key)) {
+        groups.set(key, { name: tag.name, descriptions: new Map(), vehicles: new Map() });
+      }
+      const group = groups.get(key);
+      if (tag.description) group.descriptions.set(tag.description.toLowerCase(), tag.description);
+      const vehicle = getVehicle(item.vehicleId);
+      if (!vehicle) return;
+      if (!group.vehicles.has(vehicle.id)) {
+        group.vehicles.set(vehicle.id, { vehicle, cases: [] });
+      }
+      group.vehicles.get(vehicle.id).cases.push(item);
+    });
+  });
+
+  const issues = Array.from(groups.values()).filter(issue => {
+    const vehicleText = Array.from(issue.vehicles.values())
+      .map(entry => `${entry.vehicle.model} ${entry.vehicle.identifier} ${entry.vehicle.vin || ""}`)
+      .join(" ");
+    const issueRecord = getTechnicalIssue(issue.name);
+    const taskText = (issueRecord?.tasks || [])
+      .map(task => `${task.name} ${task.result}`)
+      .join(" ");
+    return `${issue.name} ${Array.from(issue.descriptions.values()).join(" ")} ${vehicleText} ${taskText}`
+      .toLowerCase().includes(search);
+  }).sort((a, b) => a.name.localeCompare(b.name));
+
+  document.getElementById("issueCount").textContent =
+    `${issues.length} ${issues.length === 1 ? "issue" : "issues"}`;
+  document.getElementById("emptyIssues").hidden = issues.length !== 0;
+  document.getElementById("issuesList").innerHTML = issues.map(issue => {
+    const description = Array.from(issue.descriptions.values()).join(" · ");
+    const vehicleEntries = Array.from(issue.vehicles.values());
+    return `
+      <article class="issue-card" data-issue-name="${escapeHtml(issue.name)}" tabindex="0" role="button" aria-label="Open ${escapeHtml(issue.name)} technical issue">
+        <div class="issue-card-heading">
+          <div>
+            <h2>${escapeHtml(issue.name)}</h2>
+            <p class="issue-description">${escapeHtml(description || "No problem description recorded")}</p>
+          </div>
+          <span class="issue-count">${vehicleEntries.length} ${vehicleEntries.length === 1 ? "vehicle" : "vehicles"}</span>
+        </div>
+        <div class="issue-vehicles">
+          ${vehicleEntries.map(entry => `
+            <div class="issue-vehicle">
+              <div>
+                <strong>${escapeHtml(entry.vehicle.model)}</strong>
+                <span class="issue-vin">VIN: ${escapeHtml(entry.vehicle.vin || entry.vehicle.identifier || "—")}</span>
+                ${entry.cases.map(item => `
+                  <button class="issue-open-case" type="button" data-case-id="${escapeHtml(item.id)}">Open case #${item.number}</button>
+                `).join("")}
+              </div>
+              <button class="issue-card-open" type="button" data-issue-name="${escapeHtml(issue.name)}">Open issue</button>
+            </div>`).join("")}
+        </div>
+      </article>`;
+  }).join("");
+}
+
 function showView(name) {
-  ["casesView", "vehiclesView", "detailView"].forEach(id => {
+  ["casesView", "vehiclesView", "issuesView", "issueDetailView", "detailView"].forEach(id => {
     document.getElementById(id).hidden = id !== `${name}View`;
   });
   document.querySelectorAll(".nav-link").forEach(button =>
@@ -963,6 +1113,8 @@ function deleteCase(id) {
   saveStore();
   renderCases();
   renderVehicles();
+  renderTechnicalIssues();
+  renderTechnicalIssues();
   showView("cases");
   showToast(`Case #${item.number} deleted`);
 }
@@ -988,6 +1140,7 @@ function deleteVehicle(id) {
   saveStore();
   renderVehicles();
   renderCases();
+  renderTechnicalIssues();
   showView("vehicles");
   showToast(`Vehicle${linkedCases.length ? " and linked cases" : ""} deleted`);
 }
@@ -1018,6 +1171,7 @@ function renderDetail() {
   document.getElementById("detailEntryDate").textContent = formatDate(item.entryDate);
   document.getElementById("complaintText").textContent = `“${item.complaint}”`;
   renderFaultCodes(item);
+  renderProblems(item);
   document.getElementById("diagnosticConclusion").value = diagnosticConclusionFor(item);
   const closed = item.status === "closed";
   const badge = document.getElementById("statusBadge");
@@ -1052,6 +1206,20 @@ function renderFaultCodes(item = getActiveCase()) {
       <span>${escapeHtml(code)}</span>
       <button class="fault-code-remove" type="button" data-index="${index}" aria-label="Remove fault code ${escapeHtml(code)}" title="Remove fault code">×</button>
     </span>`).join("");
+}
+
+function renderProblems(item = getActiveCase()) {
+  if (!item) return;
+  item.problemTags = normalizeProblemTags(item.problemTags);
+  document.getElementById("problemList").innerHTML = item.problemTags.map(tag => `
+    <div class="problem-chip" data-id="${escapeHtml(tag.id)}">
+      <div class="problem-chip-copy">
+        <span class="problem-chip-name">${escapeHtml(tag.name)}</span>
+        <span class="problem-chip-description">${escapeHtml(tag.description || "No description")}</span>
+      </div>
+      <button class="problem-edit" type="button" aria-label="Edit problem ${escapeHtml(tag.name)}">Edit</button>
+      <button class="problem-remove" type="button" aria-label="Remove problem ${escapeHtml(tag.name)}">×</button>
+    </div>`).join("");
 }
 
 function addFaultCode(input) {
@@ -1199,14 +1367,27 @@ function createXlsxBlob(entries) {
 function createBackupWorkbook() {
   const sheets = [
     {
+      name: "Technical Issues",
+      rows: [
+        ["Issue ID", "Issue Name", "Description", "Tasks"],
+        ...normalizeTechnicalIssues(store.technicalIssues).map(issue => [
+          issue.id,
+          issue.name,
+          issue.description,
+          JSON.stringify(issue.tasks)
+        ])
+      ]
+    },
+    {
       name: "Vehicles",
       rows: [
-        ["Vehicle ID", "Model", "Plate / Identifier", "VIN", "Open Cases", "Total Cases"],
+        ["Vehicle ID", "Model", "Plate / Identifier", "VIN", "Open Cases", "Total Cases", "Technical Issue Tasks"],
         ...store.vehicles.map(vehicle => {
           const cases = store.cases.filter(item => item.vehicleId === vehicle.id);
           return [
             vehicle.id, vehicle.model, vehicle.identifier, vehicle.vin || "",
-            cases.filter(item => item.status === "open").length, cases.length
+            cases.filter(item => item.status === "open").length, cases.length,
+            JSON.stringify(normalizeIssueTasks(vehicle.issueTasks))
           ];
         })
       ]
@@ -1215,14 +1396,15 @@ function createBackupWorkbook() {
       name: "Cases",
       rows: [
         ["Case ID", "Case Number", "Vehicle ID", "Vehicle Model", "Plate / Identifier", "VIN",
-          "Mileage (km)", "Entry Date", "Complaint", "Fault Codes", "Status", "Delivery Date",
+          "Mileage (km)", "Entry Date", "Complaint", "Fault Codes", "Technical Problems", "Status", "Delivery Date",
           "Diagnostic Conclusion"],
         ...store.cases.map(item => {
           const vehicle = getVehicle(item.vehicleId);
           return [
             item.id, Number(item.number), item.vehicleId, vehicle?.model || "Unknown vehicle",
             vehicle?.identifier || "", vehicle?.vin || "", Number(item.mileage || 0),
-            item.entryDate || "", item.complaint || "", normalizeFaultCodes(item.faultCodes).join(", "), item.status || "open",
+            item.entryDate || "", item.complaint || "", normalizeFaultCodes(item.faultCodes).join(", "),
+            JSON.stringify(normalizeProblemTags(item.problemTags)), item.status || "open",
             item.deliveryDate || "", diagnosticConclusionFor(item)
           ];
         })
@@ -1543,12 +1725,17 @@ async function parseExcelBackup(file) {
   const vehiclesTable = excelTable(parseWorksheetRows(sheets.get("vehicles"), sharedStrings), "Vehicles");
   const casesTable = excelTable(parseWorksheetRows(sheets.get("cases"), sharedStrings), "Cases");
   const tasksTable = excelTable(parseWorksheetRows(sheets.get("tasks"), sharedStrings), "Tasks");
+  const technicalIssuesSheet = sheets.get("technical issues");
+  const technicalIssuesTable = technicalIssuesSheet
+    ? excelTable(parseWorksheetRows(technicalIssuesSheet, sharedStrings), "Technical Issues")
+    : null;
 
   const vehicleColumns = {
     id: excelTableColumn(vehiclesTable, "Vehicle ID"),
     model: excelTableColumn(vehiclesTable, "Model"),
     identifier: excelTableColumn(vehiclesTable, "Plate / Identifier"),
-    vin: excelTableColumn(vehiclesTable, "VIN")
+    vin: excelTableColumn(vehiclesTable, "VIN"),
+    issueTasks: excelTableColumn(vehiclesTable, "Technical Issue Tasks", true)
   };
   const caseColumns = {
     id: excelTableColumn(casesTable, "Case ID"),
@@ -1558,6 +1745,7 @@ async function parseExcelBackup(file) {
     entryDate: excelTableColumn(casesTable, "Entry Date"),
     complaint: excelTableColumn(casesTable, "Complaint"),
     faultCodes: excelTableColumn(casesTable, "Fault Codes", true),
+    problemTags: excelTableColumn(casesTable, "Technical Problems", true),
     status: excelTableColumn(casesTable, "Status"),
     deliveryDate: excelTableColumn(casesTable, "Delivery Date"),
     diagnosticConclusion: excelTableColumn(casesTable, "Diagnostic Conclusion", true),
@@ -1582,7 +1770,12 @@ async function parseExcelBackup(file) {
     id: requiredExcelText(row, vehicleColumns.id, "a vehicle ID"),
     model: requiredExcelText(row, vehicleColumns.model, "a vehicle model"),
     identifier: requiredExcelText(row, vehicleColumns.identifier, "a vehicle identifier"),
-    vin: excelCell(row, vehicleColumns.vin).trim()
+    vin: excelCell(row, vehicleColumns.vin).trim(),
+    issueTasks: (() => {
+      const text = excelCell(row, vehicleColumns.issueTasks).trim();
+      if (!text) return {};
+      try { return normalizeIssueTasks(JSON.parse(text)); } catch { return {}; }
+    })()
   }));
   const vehicleIds = new Set();
   const vehicleIdentifiers = new Set();
@@ -1602,6 +1795,15 @@ async function parseExcelBackup(file) {
     if (!Number.isInteger(number) || number < 1) throw new Error("The Excel backup contains an invalid case number.");
     if (status !== "open" && status !== "closed") throw new Error(`Unsupported case status: ${status}.`);
     const faultCodeText = excelCell(row, caseColumns.faultCodes);
+    let problemTags = [];
+    const problemText = excelCell(row, caseColumns.problemTags).trim();
+    if (problemText) {
+      try {
+        problemTags = normalizeProblemTags(JSON.parse(problemText));
+      } catch {
+        problemTags = normalizeProblemTags(problemText.split(/\r?\n|;+/).map(name => name.trim()).filter(Boolean));
+      }
+    }
     return {
       id: requiredExcelText(row, caseColumns.id, "a case ID"),
       number,
@@ -1612,6 +1814,7 @@ async function parseExcelBackup(file) {
       status,
       deliveryDate: excelDate(row, caseColumns.deliveryDate, "delivery date"),
       faultCodes: faultCodeText.split(/[,\r\n;]+/).map(code => code.trim()).filter(Boolean),
+      problemTags,
       diagnosticConclusion: excelCell(row, caseColumns.diagnosticConclusion),
       notes: excelCell(row, caseColumns.notes),
       cause: excelCell(row, caseColumns.cause),
@@ -1667,7 +1870,28 @@ async function parseExcelBackup(file) {
       taskIds.add(id);
     }
   }
-  return { vehicles, cases };
+  let technicalIssues = [];
+  if (technicalIssuesTable) {
+    const idColumn = excelTableColumn(technicalIssuesTable, "Issue ID");
+    const nameColumn = excelTableColumn(technicalIssuesTable, "Issue Name");
+    const descriptionColumn = excelTableColumn(technicalIssuesTable, "Description", true);
+    const tasksColumn = excelTableColumn(technicalIssuesTable, "Tasks", true);
+    technicalIssues = technicalIssuesTable.records.map(row => {
+      const name = requiredExcelText(row, nameColumn, "a technical issue name");
+      let tasks = [];
+      const tasksText = excelCell(row, tasksColumn).trim();
+      if (tasksText) {
+        try { tasks = normalizeIssueTasks({ tasks: JSON.parse(tasksText) }).tasks || []; } catch { tasks = []; }
+      }
+      return {
+        id: excelCell(row, idColumn).trim() || `ti-${Date.now()}-${name}`,
+        name,
+        description: excelCell(row, descriptionColumn).trim(),
+        tasks
+      };
+    });
+  }
+  return { vehicles, cases, technicalIssues };
 }
 
 function excelTaskId(value) {
@@ -1678,6 +1902,7 @@ function excelTaskId(value) {
 function applyImportedStore(imported) {
   store = {
     vehicles: imported.vehicles,
+    technicalIssues: normalizeTechnicalIssues(imported.technicalIssues),
     cases: imported.cases.map(item => ({
       ...item,
       faultCodes: normalizeFaultCodes(item.faultCodes),
@@ -1770,7 +1995,128 @@ document.querySelectorAll(".nav-link").forEach(button => button.addEventListener
     renderCases();
   }
   if (button.dataset.view === "vehicles") renderVehicles();
+  if (button.dataset.view === "issues") renderTechnicalIssues();
 }));
+function openTechnicalIssue(name) {
+  const issue = ensureTechnicalIssue(name);
+  saveStore();
+  activeTechnicalIssueKey = technicalIssueKey(issue.name);
+  renderIssueDetail(issue);
+  showView("issueDetail");
+}
+
+function getIssueVehicles(issueName) {
+  const key = technicalIssueKey(issueName);
+  const vehicleMap = new Map();
+  store.cases.forEach(item => {
+    item.problemTags = normalizeProblemTags(item.problemTags);
+    if (!item.problemTags.some(tag => technicalIssueKey(tag.name) === key)) return;
+    const vehicle = getVehicle(item.vehicleId);
+    if (vehicle) vehicleMap.set(vehicle.id, vehicle);
+  });
+  return Array.from(vehicleMap.values());
+}
+
+function renderIssueDetail(issue = getTechnicalIssueByKey(activeTechnicalIssueKey)) {
+  if (!issue) return;
+  document.getElementById("issueDetailTitle").textContent = issue.name;
+  document.getElementById("issueDetailDescription").textContent =
+    issue.description || "No problem description recorded";
+  document.getElementById("issueDetailVehicles").innerHTML =
+    getIssueVehicles(issue.name).map(vehicle => `
+      <div class="issue-detail-vehicle">
+        <strong>${escapeHtml(vehicle.model)}</strong>
+        <span>VIN: ${escapeHtml(vehicle.vin || vehicle.identifier || "—")}</span>
+      </div>`).join("") || `<span class="issue-task-result">No vehicles linked.</span>`;
+  document.getElementById("issueDetailTaskList").innerHTML =
+    (issue.tasks || []).map(task => `
+      <div class="task-row issue-detail-task ${task.done ? "done" : ""}" data-id="${escapeHtml(task.id)}">
+        <button class="task-check" type="button" aria-label="${task.done ? "Mark incomplete" : "Mark complete"}">${task.done ? "✓" : ""}</button>
+        <div class="task-copy">
+          <span class="task-name">${escapeHtml(task.name)}</span>
+          <span class="task-result"><strong>Result:</strong> ${escapeHtml(task.result || "Not recorded")}</span>
+        </div>
+        <span class="task-time">${task.done ? formatDate(task.completedAt, true) : "Pending"}</span>
+        <button class="issue-task-edit" type="button">Edit</button>
+        <button class="issue-task-remove" type="button" aria-label="Remove task">×</button>
+      </div>`).join("") || `<div class="issue-task-result">No technical issue tasks yet.</div>`;
+}
+
+function getTechnicalIssueByKey(key) {
+  store.technicalIssues = normalizeTechnicalIssues(store.technicalIssues);
+  return store.technicalIssues.find(issue => technicalIssueKey(issue.name) === key);
+}
+
+function openIssueTaskDialog(task = null) {
+  editingIssueTaskId = task ? String(task.id) : null;
+  document.getElementById("issueTaskDialogTitle").textContent = task ? "Edit technical issue task" : "Add technical issue task";
+  document.getElementById("saveIssueTaskButton").textContent = task ? "Save task" : "Add task";
+  document.getElementById("issueTaskNameInput").value = task?.name || "";
+  document.getElementById("issueTaskResultInput").value = task?.result || "";
+  document.getElementById("issueTaskDialog").showModal();
+}
+document.getElementById("issueSearch").addEventListener("input", renderTechnicalIssues);
+document.getElementById("issuesList").addEventListener("click", event => {
+  const button = event.target.closest(".issue-open-case");
+  if (button) openCase(button.dataset.caseId);
+  const card = event.target.closest(".issue-card");
+  if (card && !event.target.closest(".issue-open-case")) openTechnicalIssue(card.dataset.issueName);
+});
+document.getElementById("issuesList").addEventListener("keydown", event => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const card = event.target.closest(".issue-card");
+  if (card) openTechnicalIssue(card.dataset.issueName);
+});
+document.getElementById("backToIssues").addEventListener("click", () => {
+  showView("issues");
+  renderTechnicalIssues();
+});
+document.getElementById("addIssueTaskButton").addEventListener("click", () => openIssueTaskDialog());
+document.getElementById("issueTaskForm").addEventListener("submit", event => {
+  if (event.submitter?.value === "cancel") return;
+  event.preventDefault();
+  const name = document.getElementById("issueTaskNameInput").value.trim();
+  if (!name) return;
+  const issue = getTechnicalIssueByKey(activeTechnicalIssueKey);
+  if (!issue) return;
+  issue.tasks = Array.isArray(issue.tasks) ? issue.tasks : [];
+  const result = document.getElementById("issueTaskResultInput").value.trim();
+  const isEditing = editingIssueTaskId !== null;
+  if (isEditing) {
+    const task = issue.tasks.find(entry => String(entry.id) === editingIssueTaskId);
+    if (!task) return;
+    task.name = name;
+    task.result = result;
+  } else {
+    issue.tasks.push({ id: `it-${Date.now()}`, name, result, done: false, completedAt: "" });
+  }
+  saveStore();
+  renderIssueDetail(issue);
+  document.getElementById("issueTaskDialog").close();
+  editingIssueTaskId = null;
+  showToast(isEditing ? "Technical issue task updated" : "Technical issue task added");
+});
+document.getElementById("issueDetailTaskList").addEventListener("click", event => {
+  const row = event.target.closest(".issue-detail-task");
+  if (!row) return;
+  const issue = getTechnicalIssueByKey(activeTechnicalIssueKey);
+  if (!issue) return;
+  const task = (issue.tasks || []).find(entry => String(entry.id) === row.dataset.id);
+  if (!task) return;
+  if (event.target.closest(".issue-task-edit")) {
+    openIssueTaskDialog(task);
+  } else if (event.target.closest(".issue-task-remove")) {
+    if (!window.confirm(`Remove task "${task.name}"?`)) return;
+    issue.tasks = issue.tasks.filter(entry => String(entry.id) !== row.dataset.id);
+    saveStore();
+    renderIssueDetail(issue);
+  } else if (event.target.closest(".task-check")) {
+    task.done = !task.done;
+    task.completedAt = task.done ? new Date().toISOString() : "";
+    saveStore();
+    renderIssueDetail(issue);
+  }
+});
 document.getElementById("vehiclesList").addEventListener("click", event => {
   const deleteButton = event.target.closest(".delete-vehicle-button");
   if (deleteButton) {
@@ -1820,6 +2166,8 @@ function openNewCaseDialog() {
   populateVehicleSelect();
   document.getElementById("newCaseMileage").value = "";
   document.getElementById("newCaseComplaint").value = "";
+  document.getElementById("newCaseProblemName").value = "";
+  document.getElementById("newCaseProblemDescription").value = "";
   document.getElementById("newCaseDialog").showModal();
 }
 document.getElementById("newCaseButton").addEventListener("click", openNewCaseDialog);
@@ -1828,12 +2176,15 @@ document.getElementById("newCaseForm").addEventListener("submit", event => {
   event.preventDefault();
   if (!store.vehicles.length) return;
   const nextNumber = Math.max(1047, ...store.cases.map(item => item.number)) + 1;
+  const problemName = document.getElementById("newCaseProblemName").value.trim();
+  const problemDescription = document.getElementById("newCaseProblemDescription").value.trim();
   const item = {
     id: `c-${nextNumber}`, number: nextNumber,
     vehicleId: document.getElementById("newCaseVehicle").value,
     mileage: Number(document.getElementById("newCaseMileage").value),
     entryDate: new Date().toISOString().slice(0, 10),
     complaint: document.getElementById("newCaseComplaint").value.trim(), faultCodes: [],
+    problemTags: problemName ? [{ id: `p-${Date.now()}`, name: problemName, description: problemDescription }] : [],
     status: "open", deliveryDate: "", diagnosticConclusion: "", notes: "", cause: "", solution: "", tasks: []
   };
   store.cases.push(item);
@@ -1913,6 +2264,60 @@ document.getElementById("faultCodeList").addEventListener("click", event => {
   renderFaultCodes(item);
   document.getElementById("faultCodeInput").focus();
 });
+document.getElementById("addProblemButton").addEventListener("click", () => openProblemDialog());
+document.getElementById("problemList").addEventListener("click", event => {
+  const chip = event.target.closest(".problem-chip");
+  if (!chip) return;
+  const item = getActiveCase();
+  if (!item) return;
+  item.problemTags = normalizeProblemTags(item.problemTags);
+  const tag = item.problemTags.find(entry => String(entry.id) === chip.dataset.id);
+  if (!tag) return;
+  if (event.target.closest(".problem-edit")) {
+    openProblemDialog(tag);
+    return;
+  }
+  if (event.target.closest(".problem-remove")) {
+    if (!window.confirm(`Remove technical problem "${tag.name}" from this case?`)) return;
+    item.problemTags = item.problemTags.filter(entry => String(entry.id) !== chip.dataset.id);
+    saveStore();
+    renderProblems(item);
+    renderTechnicalIssues();
+  }
+});
+function openProblemDialog(tag = null) {
+  editingProblemId = tag ? String(tag.id) : null;
+  document.getElementById("problemDialogTitle").textContent = tag ? "Edit problem" : "Add problem";
+  document.getElementById("saveProblemButton").textContent = tag ? "Save problem" : "Add problem";
+  document.getElementById("problemNameInput").value = tag?.name || "";
+  document.getElementById("problemDescriptionInput").value = tag?.description || "";
+  document.getElementById("problemDialog").showModal();
+}
+document.getElementById("problemForm").addEventListener("submit", event => {
+  if (event.submitter?.value === "cancel") return;
+  event.preventDefault();
+  const item = getActiveCase();
+  if (!item) return;
+  const name = document.getElementById("problemNameInput").value.trim();
+  if (!name) return;
+  const description = document.getElementById("problemDescriptionInput").value.trim();
+  const isEditing = editingProblemId !== null;
+  item.problemTags = normalizeProblemTags(item.problemTags);
+  if (isEditing) {
+    const tag = item.problemTags.find(entry => String(entry.id) === editingProblemId);
+    if (!tag) return;
+    tag.name = name;
+    tag.description = description;
+  } else {
+    item.problemTags.push({ id: `p-${Date.now()}`, name, description });
+  }
+  saveStore();
+  renderProblems(item);
+  renderTechnicalIssues();
+  document.getElementById("problemDialog").close();
+  editingProblemId = null;
+  showToast(isEditing ? "Problem updated" : "Problem added");
+});
 document.getElementById("addTaskButton").addEventListener("click", () => openTaskDialog());
 document.getElementById("taskNameInput").addEventListener("keydown", event => {
   if (event.key !== "Enter" || event.isComposing) return;
@@ -1980,6 +2385,9 @@ document.getElementById("exportButton").addEventListener("click", () => {
     `Mileage: ${Number(item.mileage || 0).toLocaleString("en-US")} km`,
     `Entry date: ${formatDate(item.entryDate)}`, "", "CUSTOMER COMPLAINT", item.complaint,
     "", "FAULT CODES", normalizeFaultCodes(item.faultCodes).join("\n") || "Not recorded",
+    "", "TECHNICAL PROBLEMS", normalizeProblemTags(item.problemTags).map(tag =>
+      tag.description ? `${tag.name}: ${tag.description}` : tag.name
+    ).join("\n") || "Not recorded",
     "", "DIAGNOSIS TASKS",
     ...item.tasks.map(task => `- [${task.done ? "x" : " "}] ${task.name} - Result: ${task.result || "Not recorded"}${task.done ? ` - ${formatDate(task.completedAt, true)}` : ""}`),
     "", "DIAGNOSTIC CONCLUSION", diagnosticConclusionFor(item) || "Not recorded",
@@ -1996,6 +2404,299 @@ document.getElementById("exportButton").addEventListener("click", () => {
 document.getElementById("themeToggle").addEventListener("click", () =>
   document.body.classList.toggle("dark"));
 
+const UI_TRANSLATIONS = {
+  fr: {
+    "Garage home": "Accueil du garage", "Workshop records": "Dossiers de l’atelier",
+    "Primary navigation": "Navigation principale", "Cases": "Dossiers", "Vehicles": "Véhicules",
+    "Technical issues": "Problèmes techniques", "Local only": "Local uniquement",
+    "Toggle theme": "Changer le thème", "Sign out": "Déconnexion", "Account": "Compte",
+    "WORKSHOP": "ATELIER", "All cases": "Tous les dossiers", "↑ Import Excel": "↑ Importer Excel",
+    "↓ Excel backup": "↓ Sauvegarde Excel", "+ New vehicle": "+ Nouveau véhicule",
+    "+ New case": "+ Nouveau dossier", "Search model, plate or complaint": "Rechercher modèle, immatriculation ou plainte",
+    "Vehicle": "Véhicule", "VIN": "VIN", "Complaint": "Plainte", "Entry date": "Date d’entrée",
+    "Tasks": "Tâches", "Status": "Statut", "Actions": "Actions",
+    "No cases match your search.": "Aucun dossier ne correspond à votre recherche.",
+    "Open cases": "Dossiers ouverts", "No vehicles yet.": "Aucun véhicule pour le moment.",
+    "WORKSHOP KNOWLEDGE": "BASE DE CONNAISSANCES", "Technical issues": "Problèmes techniques",
+    "Search issue, vehicle or VIN": "Rechercher un problème, un véhicule ou un VIN",
+    "No technical issues recorded.": "Aucun problème technique enregistré.",
+    "SHARED TECHNICAL ISSUE": "PROBLÈME TECHNIQUE PARTAGÉ", "Technical issue": "Problème technique",
+    "← Technical issues": "← Problèmes techniques", "Technical issue tasks": "Tâches du problème technique",
+    "Linked vehicles": "Véhicules associés", "Open issue": "Ouvrir le problème",
+    "No problem description recorded": "Aucune description du problème",
+    "No tasks recorded for this issue yet.": "Aucune tâche enregistrée pour ce problème.",
+    "REPAIR ORDER": "ORDRE DE RÉPARATION", "In diagnosis": "En diagnostic",
+    "↓ Export .txt": "↓ Exporter .txt", "Close case": "Clôturer le dossier",
+    "Case closed": "Dossier clôturé", "Customer complaint": "Plainte du client", "Edit": "Modifier",
+    "Fault codes": "Codes défaut", "Add a fault code and press Enter": "Ajouter un code défaut puis appuyer sur Entrée",
+    "Technical problems": "Problèmes techniques", "+ Add problem": "+ Ajouter un problème",
+    "Diagnosis tasks": "Tâches de diagnostic", "+ Add task": "+ Ajouter une tâche",
+    "Findings & conclusion": "Constatations et conclusion", "Diagnostic conclusion": "Conclusion du diagnostic",
+    "Record the diagnostic findings and conclusion": "Saisir les constatations et la conclusion du diagnostic",
+    "Vehicle details": "Détails du véhicule", "Model": "Modèle", "Plate": "Immatriculation",
+    "Mileage": "Kilométrage", "Edit vehicle": "Modifier le véhicule", "Case timeline": "Chronologie du dossier",
+    "CASE DETAILS": "DÉTAILS DU DOSSIER", "Vehicle & complaint": "Véhicule et plainte",
+    "Close": "Fermer", "Car model": "Modèle du véhicule", "Customer complaint, in their own words": "Plainte du client, avec ses propres mots",
+    "Cancel": "Annuler", "Save details": "Enregistrer les détails", "SUPABASE ACCOUNT": "COMPTE SUPABASE",
+    "Sign in to Garage Workshop": "Se connecter à Garage Workshop",
+    "Sign in with an authorized account to access shared records.": "Connectez-vous avec un compte autorisé pour accéder aux dossiers partagés.",
+    "Email": "E-mail", "Password": "Mot de passe", "Create account": "Créer un compte",
+    "Sign in": "Se connecter", "VEHICLE": "VÉHICULE", "New vehicle": "Nouveau véhicule",
+    "Soueast or Exeed model": "Modèle Soueast ou Exeed", "Add vehicle": "Ajouter le véhicule",
+    "New case": "Nouveau dossier", "Mileage (optional)": "Kilométrage (facultatif)",
+    "Describe the problem in the customer's words": "Décrivez le problème avec les mots du client",
+    "Technical problem tag (optional)": "Étiquette de problème technique (facultatif)",
+    "Problem description (optional)": "Description du problème (facultatif)",
+    "e.g. Bluetooth microphone": "ex. microphone Bluetooth", "Describe the technical issue": "Décrivez le problème technique",
+    "Open case": "Ouvrir le dossier", "DIAGNOSIS": "DIAGNOSTIC", "Add task": "Ajouter une tâche",
+    "Diagnosis result": "Résultat du diagnostic", "Record the findings or outcome for this task": "Saisir les constatations ou le résultat de cette tâche",
+    "Save task": "Enregistrer la tâche", "TECHNICAL ISSUE": "PROBLÈME TECHNIQUE",
+    "Add problem": "Ajouter un problème", "Edit problem": "Modifier le problème", "Tag name": "Nom de l’étiquette",
+    "Problem description": "Description du problème", "Save problem": "Enregistrer le problème",
+    "TECHNICAL ISSUE TASK": "TÂCHE DU PROBLÈME TECHNIQUE", "Edit technical issue task": "Modifier la tâche technique",
+    "Result / notes": "Résultat / notes", "Record the result or findings": "Saisir le résultat ou les constatations",
+    "FINAL STEP": "DERNIÈRE ÉTAPE", "Deliver vehicle": "Restituer le véhicule", "Delivery date": "Date de restitution",
+    "Closing this case will add it to vehicle history and mark the repair order as delivered.": "La clôture ajoutera ce dossier à l’historique du véhicule et indiquera que le véhicule a été restitué.",
+    "Confirm delivery": "Confirmer la restitution", "Unknown vehicle": "Véhicule inconnu", "Not recorded": "Non renseigné",
+    "Result:": "Résultat :", "Pending": "En attente", "Done": "Terminé", "Mark incomplete": "Marquer comme inachevé",
+    "Mark complete": "Marquer comme terminé", "Edit task": "Modifier la tâche",
+    "Remove fault code": "Supprimer le code défaut", "Remove technical problem": "Supprimer le problème technique",
+    "Current stage": "Étape actuelle", "Case opened": "Dossier ouvert", "Diagnosis started": "Diagnostic commencé",
+    "Vehicle delivered": "Véhicule restitué", "Closed · Delivered": "Clôturé · Restitué", "Open": "Ouvert", "Closed": "Clôturé",
+    "Sync error": "Erreur de synchronisation", "Shared · synced": "Partagé · synchronisé",
+    "Connecting…": "Connexion…", "Syncing…": "Synchronisation…", "Connected": "Connecté",
+    "Disconnected": "Déconnecté", "Update waiting": "Mise à jour en attente", "Signed out": "Déconnecté",
+    "Sign in required": "Connexion requise", "Access not authorized": "Accès non autorisé",
+    "Supabase sync error": "Erreur de synchronisation Supabase", "Supabase not configured": "Supabase non configuré",
+    "Saved · Realtime reconnecting": "Enregistré · reconnexion temps réel",
+    "Shared records updated": "Dossiers partagés mis à jour", "Shared data updated": "Données partagées mises à jour",
+    "Loaded the latest shared data": "Dernières données partagées chargées",
+    "Loaded the latest shared records": "Derniers dossiers partagés chargés",
+    "Previous local records were preserved in this browser.": "Les anciens dossiers locaux ont été conservés dans ce navigateur.",
+    "Fault code already added": "Ce code défaut a déjà été ajouté", "Vehicle already exists; reusing it": "Ce véhicule existe déjà ; il sera réutilisé",
+    "Vehicle added": "Véhicule ajouté", "Case details saved": "Détails du dossier enregistrés",
+    "Problem added": "Problème ajouté", "Problem updated": "Problème mis à jour",
+    "Technical issue task added": "Tâche du problème technique ajoutée",
+    "Technical issue task updated": "Tâche du problème technique mise à jour",
+    "Task no longer exists": "Cette tâche n’existe plus", "Task updated": "Tâche mise à jour",
+    "Task added": "Tâche ajoutée", "Vehicle delivered and case closed": "Véhicule restitué et dossier clôturé",
+    "Excel backup downloaded": "Sauvegarde Excel téléchargée", "Could not import Excel:": "Impossible d’importer Excel :",
+    "Language": "Langue", "Change language": "Changer de langue", "English": "Anglais",
+    "Français": "Français", "العربية": "Arabe", "Search": "Rechercher",
+    "case": "dossier", "cases": "dossiers", "issue": "problème", "issues": "problèmes",
+    "vehicle": "véhicule", "vehicles": "véhicules"
+  },
+  ar: {
+    "Garage home": "الصفحة الرئيسية للمرآب", "Workshop records": "سجلات الورشة",
+    "Primary navigation": "التنقل الرئيسي", "Cases": "الحالات", "Vehicles": "المركبات",
+    "Technical issues": "المشكلات التقنية", "Local only": "محلي فقط", "Toggle theme": "تغيير السمة",
+    "Sign out": "تسجيل الخروج", "Account": "الحساب", "WORKSHOP": "الورشة",
+    "All cases": "كل الحالات", "↑ Import Excel": "↑ استيراد Excel", "↓ Excel backup": "↓ نسخة Excel احتياطية",
+    "+ New vehicle": "+ مركبة جديدة", "+ New case": "+ حالة جديدة",
+    "Search model, plate or complaint": "ابحث عن الطراز أو اللوحة أو الشكوى",
+    "Vehicle": "المركبة", "VIN": "رقم الهيكل", "Complaint": "الشكوى", "Entry date": "تاريخ الدخول",
+    "Tasks": "المهام", "Status": "الحالة", "Actions": "الإجراءات",
+    "No cases match your search.": "لا توجد حالات تطابق البحث.", "Open cases": "الحالات المفتوحة",
+    "No vehicles yet.": "لا توجد مركبات بعد.", "WORKSHOP KNOWLEDGE": "قاعدة معارف الورشة",
+    "Search issue, vehicle or VIN": "ابحث عن المشكلة أو المركبة أو رقم الهيكل",
+    "No technical issues recorded.": "لا توجد مشكلات تقنية مسجلة.",
+    "SHARED TECHNICAL ISSUE": "مشكلة تقنية مشتركة", "Technical issue": "مشكلة تقنية",
+    "← Technical issues": "← المشكلات التقنية", "Technical issue tasks": "مهام المشكلة التقنية",
+    "Linked vehicles": "المركبات المرتبطة", "Open issue": "فتح المشكلة",
+    "No problem description recorded": "لا يوجد وصف مسجل للمشكلة",
+    "No tasks recorded for this issue yet.": "لا توجد مهام مسجلة لهذه المشكلة بعد.",
+    "REPAIR ORDER": "أمر الإصلاح", "In diagnosis": "قيد التشخيص", "↓ Export .txt": "↓ تصدير .txt",
+    "Close case": "إغلاق الحالة", "Case closed": "الحالة مغلقة", "Customer complaint": "شكوى العميل",
+    "Edit": "تعديل", "Fault codes": "رموز الأعطال", "Add a fault code and press Enter": "أضف رمز عطل واضغط Enter",
+    "Technical problems": "المشكلات التقنية", "+ Add problem": "+ إضافة مشكلة",
+    "Diagnosis tasks": "مهام التشخيص", "+ Add task": "+ إضافة مهمة",
+    "Findings & conclusion": "النتائج والخلاصة", "Diagnostic conclusion": "خلاصة التشخيص",
+    "Record the diagnostic findings and conclusion": "سجل نتائج التشخيص والخلاصة",
+    "Vehicle details": "تفاصيل المركبة", "Model": "الطراز", "Plate": "لوحة التسجيل",
+    "Mileage": "المسافة المقطوعة", "Edit vehicle": "تعديل المركبة", "Case timeline": "الجدول الزمني للحالة",
+    "CASE DETAILS": "تفاصيل الحالة", "Vehicle & complaint": "المركبة والشكوى",
+    "Close": "إغلاق", "Car model": "طراز السيارة", "Customer complaint, in their own words": "شكوى العميل بكلماته",
+    "Cancel": "إلغاء", "Save details": "حفظ التفاصيل", "SUPABASE ACCOUNT": "حساب SUPABASE",
+    "Sign in to Garage Workshop": "تسجيل الدخول إلى Garage Workshop",
+    "Sign in with an authorized account to access shared records.": "سجل الدخول بحساب مصرح به للوصول إلى السجلات المشتركة.",
+    "Email": "البريد الإلكتروني", "Password": "كلمة المرور", "Create account": "إنشاء حساب",
+    "Sign in": "تسجيل الدخول", "VEHICLE": "المركبة", "New vehicle": "مركبة جديدة",
+    "Soueast or Exeed model": "طراز Soueast أو Exeed", "Add vehicle": "إضافة المركبة",
+    "New case": "حالة جديدة", "Mileage (optional)": "المسافة المقطوعة (اختياري)",
+    "Describe the problem in the customer's words": "صف المشكلة بكلمات العميل",
+    "Technical problem tag (optional)": "وسم المشكلة التقنية (اختياري)",
+    "Problem description (optional)": "وصف المشكلة (اختياري)",
+    "e.g. Bluetooth microphone": "مثال: ميكروفون Bluetooth", "Describe the technical issue": "صف المشكلة التقنية",
+    "Open case": "فتح الحالة", "DIAGNOSIS": "التشخيص", "Add task": "إضافة مهمة",
+    "Diagnosis result": "نتيجة التشخيص", "Record the findings or outcome for this task": "سجل النتائج أو مخرجات هذه المهمة",
+    "Save task": "حفظ المهمة", "TECHNICAL ISSUE": "مشكلة تقنية", "Add problem": "إضافة مشكلة",
+    "Edit problem": "تعديل المشكلة", "Tag name": "اسم الوسم", "Problem description": "وصف المشكلة",
+    "Save problem": "حفظ المشكلة", "TECHNICAL ISSUE TASK": "مهمة المشكلة التقنية",
+    "Edit technical issue task": "تعديل مهمة المشكلة التقنية", "Result / notes": "النتيجة / الملاحظات",
+    "Record the result or findings": "سجل النتيجة أو النتائج", "FINAL STEP": "الخطوة الأخيرة",
+    "Deliver vehicle": "تسليم المركبة", "Delivery date": "تاريخ التسليم",
+    "Closing this case will add it to vehicle history and mark the repair order as delivered.": "سيؤدي إغلاق هذه الحالة إلى إضافتها إلى سجل المركبة وتحديد أمر الإصلاح كمكتمل التسليم.",
+    "Confirm delivery": "تأكيد التسليم", "Unknown vehicle": "مركبة غير معروفة", "Not recorded": "غير مسجل",
+    "Result:": "النتيجة:", "Pending": "قيد الانتظار", "Done": "مكتمل",
+    "Mark incomplete": "تحديد كغير مكتمل", "Mark complete": "تحديد كمكتمل",
+    "Edit task": "تعديل المهمة", "Remove fault code": "حذف رمز العطل",
+    "Current stage": "المرحلة الحالية", "Case opened": "تم فتح الحالة", "Diagnosis started": "بدأ التشخيص",
+    "Vehicle delivered": "تم تسليم المركبة", "Closed · Delivered": "مغلقة · تم التسليم",
+    "Open": "مفتوحة", "Closed": "مغلقة", "Sync error": "خطأ في المزامنة",
+    "Shared · synced": "مشترك · تمت المزامنة", "Connecting…": "جارٍ الاتصال…",
+    "Syncing…": "جارٍ المزامنة…", "Connected": "متصل", "Disconnected": "غير متصل",
+    "Update waiting": "تحديث قيد الانتظار", "Signed out": "تم تسجيل الخروج",
+    "Sign in required": "يلزم تسجيل الدخول", "Access not authorized": "الوصول غير مصرح به",
+    "Supabase sync error": "خطأ مزامنة Supabase", "Supabase not configured": "لم يتم إعداد Supabase",
+    "Saved · Realtime reconnecting": "تم الحفظ · إعادة اتصال مباشر",
+    "Shared records updated": "تم تحديث السجلات المشتركة", "Shared data updated": "تم تحديث البيانات المشتركة",
+    "Loaded the latest shared data": "تم تحميل أحدث البيانات المشتركة",
+    "Loaded the latest shared records": "تم تحميل أحدث السجلات المشتركة",
+    "Previous local records were preserved in this browser.": "تم الاحتفاظ بالسجلات المحلية السابقة في هذا المتصفح.",
+    "Fault code already added": "تمت إضافة رمز العطل مسبقًا",
+    "Vehicle already exists; reusing it": "المركبة موجودة بالفعل وسيتم استخدامها",
+    "Vehicle added": "تمت إضافة المركبة", "Case details saved": "تم حفظ تفاصيل الحالة",
+    "Problem added": "تمت إضافة المشكلة", "Problem updated": "تم تحديث المشكلة",
+    "Technical issue task added": "تمت إضافة مهمة المشكلة التقنية",
+    "Technical issue task updated": "تم تحديث مهمة المشكلة التقنية",
+    "Task no longer exists": "المهمة لم تعد موجودة", "Task updated": "تم تحديث المهمة",
+    "Task added": "تمت إضافة المهمة", "Vehicle delivered and case closed": "تم تسليم المركبة وإغلاق الحالة",
+    "Excel backup downloaded": "تم تنزيل نسخة Excel الاحتياطية",
+    "Could not import Excel:": "تعذر استيراد Excel:", "Language": "اللغة",
+    "Change language": "تغيير اللغة", "English": "الإنجليزية", "Français": "الفرنسية",
+    "العربية": "العربية", "Search": "بحث", "case": "حالة", "cases": "حالات",
+    "issue": "مشكلة", "issues": "مشكلات", "vehicle": "مركبة", "vehicles": "مركبات"
+  }
+};
+
+const translatedTextNodes = new WeakMap();
+const translatedAttributes = new WeakMap();
+function translateText(value) {
+  const source = value.trim();
+  const dictionary = UI_TRANSLATIONS[currentLanguage];
+  if (!dictionary) return value;
+  let translated = dictionary[source];
+  if (!translated) {
+    const count = source.match(/^(\d+) (cases?|issues?|vehicles?)$/i);
+    if (count) {
+      const countKey = Number(count[1]) === 1 ? count[2].replace(/s$/, "") : count[2];
+      translated = `${count[1]} ${dictionary[countKey] || count[2]}`;
+    } else {
+      const vehicleCases = source.match(/^Cases — (.+)$/);
+      const openedDate = source.match(/^( · .* km · )Opened (.+)$/);
+      const issueHeader = source.match(/^TECHNICAL ISSUE · (.+)$/);
+      if (vehicleCases) translated = `${dictionary.Cases || "Cases"} — ${vehicleCases[1]}`;
+      else if (openedDate) {
+        const opened = currentLanguage === "fr" ? "Ouvert le" : "تاريخ الفتح";
+        translated = `${openedDate[1]}${opened} ${openedDate[2]}`;
+      }
+      else if (issueHeader) translated = `${dictionary["TECHNICAL ISSUE"]}: ${issueHeader[1]}`;
+    }
+  }
+  if (!translated) return value;
+  return `${value.match(/^\s*/)[0]}${translated}${value.match(/\s*$/)[0]}`;
+}
+
+function translateSubtree(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent || /^(SCRIPT|STYLE|TEXTAREA|INPUT|SELECT|OPTION)$/i.test(parent.tagName)) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  let node;
+  while ((node = walker.nextNode())) {
+    if (!translatedTextNodes.has(node)) translatedTextNodes.set(node, node.nodeValue);
+    const source = translatedTextNodes.get(node);
+    const result = currentLanguage === "en" ? source : translateText(source);
+    if (node.nodeValue !== result) node.nodeValue = result;
+  }
+  const elements = root.nodeType === Node.ELEMENT_NODE ? [root, ...root.querySelectorAll("*")] : [];
+  elements.forEach(element => {
+    ["placeholder", "title", "aria-label"].forEach(attribute => {
+      if (!element.hasAttribute(attribute)) return;
+      let sources = translatedAttributes.get(element);
+      if (!sources) {
+        sources = {};
+        translatedAttributes.set(element, sources);
+      }
+      if (!(attribute in sources)) sources[attribute] = element.getAttribute(attribute);
+      const source = sources[attribute];
+      const result = currentLanguage === "en" ? source : translateText(source);
+      if (element.getAttribute(attribute) !== result) element.setAttribute(attribute, result);
+    });
+  });
+}
+
+function applyLanguage(language) {
+  currentLanguage = ["en", "fr", "ar"].includes(language) ? language : "en";
+  document.documentElement.lang = currentLanguage;
+  document.documentElement.dir = currentLanguage === "ar" ? "rtl" : "ltr";
+  document.getElementById("languageSelect").value = currentLanguage;
+  localStorage.setItem("garage-language", currentLanguage);
+  translateSubtree(document.body);
+  renderCases();
+  renderVehicles();
+  renderTechnicalIssues();
+  if (activeCaseId && getActiveCase()) {
+    const conclusion = document.getElementById("diagnosticConclusion").value;
+    renderDetail();
+    document.getElementById("diagnosticConclusion").value = conclusion;
+  }
+  if (activeTechnicalIssueKey) renderIssueDetail();
+}
+
+document.getElementById("languageSelect").addEventListener("change", event => {
+  applyLanguage(event.currentTarget.value);
+});
+applyLanguage(currentLanguage);
+new MutationObserver(records => {
+  records.forEach(record => {
+    if (record.type === "childList") {
+      record.addedNodes.forEach(node => {
+        if (node.nodeType === Node.TEXT_NODE) {
+          if (!translatedTextNodes.has(node)) translatedTextNodes.set(node, node.nodeValue);
+          const source = translatedTextNodes.get(node);
+          const result = currentLanguage === "en" ? source : translateText(source);
+          if (node.nodeValue !== result) node.nodeValue = result;
+        } else if (node.nodeType === Node.ELEMENT_NODE) {
+          translateSubtree(node);
+        }
+      });
+    } else if (record.type === "characterData") {
+      const node = record.target;
+      if (!translatedTextNodes.has(node)) translatedTextNodes.set(node, node.nodeValue);
+      const source = translatedTextNodes.get(node);
+      const result = currentLanguage === "en" ? source : translateText(source);
+      if (node.nodeValue !== result) node.nodeValue = result;
+    } else if (record.type === "attributes" && ["placeholder", "title", "aria-label"].includes(record.attributeName)) {
+      translateSubtree(record.target);
+    }
+  });
+}).observe(document.body, {
+  subtree: true,
+  childList: true,
+  characterData: true,
+  attributes: true,
+  attributeFilter: ["placeholder", "title", "aria-label"]
+});
+
+document.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.defaultPrevented || event.isComposing || event.shiftKey) return;
+  if (event.target.matches("textarea, [contenteditable='true']")) return;
+  const dialog = event.target.closest("dialog[open]");
+  const form = event.target.form || dialog?.querySelector("form");
+  if (!dialog || !form) return;
+  const submitter = form.querySelector("button.button.primary:not(:disabled), input[type='submit']:not(:disabled)");
+  if (!submitter) return;
+  event.preventDefault();
+  form.requestSubmit(submitter);
+});
+
 renderCases();
 renderVehicles();
+renderTechnicalIssues();
 initializeSynchronization();
