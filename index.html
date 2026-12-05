@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Garage Case Record</title>
-    <link rel="stylesheet" href="./styles.css?v=83eba47" />
+    <link rel="stylesheet" href="./styles.css?v=technical-issue-picker-20261205" />
   </head>
   <body>
     <div class="app-shell">
@@ -323,7 +323,11 @@
           <label><span>Vehicle</span><select id="newCaseVehicle" required></select></label>
           <label><span>Mileage (optional)</span><input id="newCaseMileage" type="number" placeholder="48,320" /></label>
           <label class="full-field"><span>Customer complaint</span><textarea id="newCaseComplaint" rows="4" required placeholder="Describe the problem in the customer's words"></textarea></label>
-          <label><span>Technical problem tag (optional)</span><input id="newCaseProblemName" placeholder="e.g. Bluetooth microphone" /></label>
+          <label>
+            <span>Technical problem tag (optional)</span>
+            <input id="newCaseProblemName" list="technicalIssueOptions" autocomplete="off" aria-describedby="newCaseProblemHint" placeholder="Choose or create a technical issue" />
+            <small id="newCaseProblemHint" class="field-hint">Choose an existing issue from suggestions, or type a new name to create one.</small>
+          </label>
           <label><span>Problem description (optional)</span><textarea id="newCaseProblemDescription" rows="2" placeholder="Describe the technical issue"></textarea></label>
         </div>
         <div class="dialog-actions">
@@ -354,7 +358,11 @@
           <div><span class="eyebrow">TECHNICAL ISSUE</span><h2 id="problemDialogTitle">Add problem</h2></div>
           <button class="close-dialog" value="cancel" formnovalidate aria-label="Close">×</button>
         </div>
-        <label class="task-name-field"><span>Tag name</span><input id="problemNameInput" required placeholder="e.g. Bluetooth microphone" /></label>
+        <label class="task-name-field">
+          <span>Tag name</span>
+          <input id="problemNameInput" list="technicalIssueOptions" autocomplete="off" aria-describedby="problemNameHint" required placeholder="Choose or create a technical issue" />
+          <small id="problemNameHint" class="field-hint">Choose an existing issue from suggestions, or type a new name to create one.</small>
+        </label>
         <label class="task-result-field"><span>Problem description</span><textarea id="problemDescriptionInput" rows="4" placeholder="Describe the technical problem"></textarea></label>
         <div class="dialog-actions">
           <button class="button secondary" value="cancel" formnovalidate>Cancel</button>
@@ -393,9 +401,10 @@
       </form>
     </dialog>
 
+    <datalist id="technicalIssueOptions"></datalist>
     <div id="toast" class="toast" role="status"></div>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="./supabase-config.js"></script>
-    <script src="./app.js?v=83eba47"></script>
+    <script src="./app.js?v=technical-issue-picker-20261205"></script>
   </body>
 </html>

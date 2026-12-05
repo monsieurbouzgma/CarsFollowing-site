@@ -264,6 +264,7 @@ body.dark .technical-issue-row:hover { background: #252d28; }
 .findings-grid { grid-template-columns: 1fr; }
 .findings-grid label:first-child { grid-row: auto; }
 .form-grid label span, dialog label span { color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; }
+.field-hint { color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.4; }
 textarea, input {
   width: 100%; border: 1px solid var(--line); border-radius: 4px; background: #fbfcfb;
   color: var(--ink); outline: none;

@@ -112,6 +112,14 @@ function getTechnicalIssue(name) {
   const key = technicalIssueKey(name);
   return (store.technicalIssues || []).find(issue => technicalIssueKey(issue.name) === key);
 }
+function renderTechnicalIssueOptions() {
+  const options = document.getElementById("technicalIssueOptions");
+  if (!options) return;
+  options.innerHTML = normalizeTechnicalIssues(store.technicalIssues)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(issue => `<option value="${escapeHtml(issue.name)}"></option>`)
+    .join("");
+}
 function ensureTechnicalIssue(name, description = "") {
   store.technicalIssues = normalizeTechnicalIssues(store.technicalIssues);
   let issue = getTechnicalIssue(name);
@@ -1087,6 +1095,7 @@ function renderTechnicalIssues() {
         </td>
       </tr>`;
   }).join("");
+  renderTechnicalIssueOptions();
 }
 
 function deleteTechnicalIssue(name) {
@@ -2204,6 +2213,7 @@ document.getElementById("vehicleForm").addEventListener("submit", event => {
 
 function openNewCaseDialog() {
   populateVehicleSelect();
+  renderTechnicalIssueOptions();
   document.getElementById("newCaseMileage").value = "";
   document.getElementById("newCaseComplaint").value = "";
   document.getElementById("newCaseProblemName").value = "";
@@ -2218,6 +2228,7 @@ document.getElementById("newCaseForm").addEventListener("submit", event => {
   const nextNumber = Math.max(1047, ...store.cases.map(item => item.number)) + 1;
   const problemName = document.getElementById("newCaseProblemName").value.trim();
   const problemDescription = document.getElementById("newCaseProblemDescription").value.trim();
+  if (problemName) ensureTechnicalIssue(problemName, problemDescription);
   const item = {
     id: `c-${nextNumber}`, number: nextNumber,
     vehicleId: document.getElementById("newCaseVehicle").value,
@@ -2229,6 +2240,7 @@ document.getElementById("newCaseForm").addEventListener("submit", event => {
   };
   store.cases.push(item);
   saveStore();
+  renderTechnicalIssueOptions();
   document.getElementById("newCaseDialog").close();
   openCase(item.id);
   showToast("Case opened");
@@ -2327,6 +2339,7 @@ document.getElementById("problemList").addEventListener("click", event => {
 });
 function openProblemDialog(tag = null) {
   editingProblemId = tag ? String(tag.id) : null;
+  renderTechnicalIssueOptions();
   document.getElementById("problemDialogTitle").textContent = tag ? "Edit problem" : "Add problem";
   document.getElementById("saveProblemButton").textContent = tag ? "Save problem" : "Add problem";
   document.getElementById("problemNameInput").value = tag?.name || "";
@@ -2351,6 +2364,7 @@ document.getElementById("problemForm").addEventListener("submit", event => {
   } else {
     item.problemTags.push({ id: `p-${Date.now()}`, name, description });
   }
+  ensureTechnicalIssue(name, description);
   saveStore();
   renderProblems(item);
   renderTechnicalIssues();
@@ -2491,6 +2505,8 @@ const UI_TRANSLATIONS = {
     "Describe the problem in the customer's words": "Décrivez le problème avec les mots du client",
     "Technical problem tag (optional)": "Étiquette de problème technique (facultatif)",
     "Problem description (optional)": "Description du problème (facultatif)",
+    "Choose or create a technical issue": "Choisissez ou créez un problème technique",
+    "Choose an existing issue from suggestions, or type a new name to create one.": "Choisissez un problème existant dans les suggestions ou saisissez un nouveau nom pour le créer.",
     "e.g. Bluetooth microphone": "ex. microphone Bluetooth", "Describe the technical issue": "Décrivez le problème technique",
     "Open case": "Ouvrir le dossier", "DIAGNOSIS": "DIAGNOSTIC", "Add task": "Ajouter une tâche",
     "Diagnosis result": "Résultat du diagnostic", "Record the findings or outcome for this task": "Saisir les constatations ou le résultat de cette tâche",
@@ -2574,6 +2590,8 @@ const UI_TRANSLATIONS = {
     "Describe the problem in the customer's words": "صف المشكلة بكلمات العميل",
     "Technical problem tag (optional)": "وسم المشكلة التقنية (اختياري)",
     "Problem description (optional)": "وصف المشكلة (اختياري)",
+    "Choose or create a technical issue": "اختر مشكلة تقنية أو أنشئ واحدة",
+    "Choose an existing issue from suggestions, or type a new name to create one.": "اختر مشكلة موجودة من الاقتراحات أو اكتب اسمًا جديدًا لإنشاء مشكلة.",
     "e.g. Bluetooth microphone": "مثال: ميكروفون Bluetooth", "Describe the technical issue": "صف المشكلة التقنية",
     "Open case": "فتح الحالة", "DIAGNOSIS": "التشخيص", "Add task": "إضافة مهمة",
     "Diagnosis result": "نتيجة التشخيص", "Record the findings or outcome for this task": "سجل النتائج أو مخرجات هذه المهمة",
