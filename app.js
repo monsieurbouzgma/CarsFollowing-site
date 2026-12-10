@@ -1025,7 +1025,7 @@ function renderTechnicalIssues() {
     issuesList.classList.add("table-card");
     issuesList.innerHTML = `
       <table id="technicalIssuesTable" class="technical-issues-table">
-        <thead><tr><th>Vehicles</th><th>Technical problem</th><th>Tasks</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Vehicles</th><th>Technical problem</th><th>Remaining tasks</th><th>Actions</th></tr></thead>
         <tbody id="issuesTable"></tbody>
       </table>`;
   }
@@ -1070,17 +1070,20 @@ function renderTechnicalIssues() {
     }
   });
 
-  const issues = Array.from(groups.values()).filter(issue => {
+  const issues = Array.from(groups.values()).map(issue => {
+    const tasks = getTechnicalIssue(issue.name)?.tasks || [];
+    return {
+      ...issue,
+      remainingTasks: tasks.filter(task => !task.done).length,
+      taskText: tasks.map(task => `${task.name} ${task.result}`).join(" ")
+    };
+  }).filter(issue => {
     const vehicleText = Array.from(issue.vehicles.values())
       .map(entry => `${entry.vehicle.model} ${entry.vehicle.identifier} ${entry.vehicle.vin || ""}`)
       .join(" ");
-    const issueRecord = getTechnicalIssue(issue.name);
-    const taskText = (issueRecord?.tasks || [])
-      .map(task => `${task.name} ${task.result}`)
-      .join(" ");
-    return `${issue.name} ${Array.from(issue.descriptions.values()).join(" ")} ${vehicleText} ${taskText}`
+    return `${issue.name} ${Array.from(issue.descriptions.values()).join(" ")} ${vehicleText} ${issue.taskText}`
       .toLowerCase().includes(search);
-  }).sort((a, b) => a.name.localeCompare(b.name));
+  }).sort((a, b) => b.remainingTasks - a.remainingTasks || a.name.localeCompare(b.name));
 
   document.getElementById("issueCount").textContent =
     `${issues.length} ${issues.length === 1 ? "issue" : "issues"}`;
@@ -1090,8 +1093,6 @@ function renderTechnicalIssues() {
     const vehicleEntries = Array.from(issue.vehicles.values());
     const issueRecord = getTechnicalIssue(issue.name);
     const description = Array.from(issue.descriptions.values()).join(" · ") || issueRecord?.description || "";
-    const tasks = issueRecord?.tasks || [];
-    const completedTasks = tasks.filter(task => task.done).length;
     return `
       <tr class="technical-issue-row" data-issue-name="${escapeHtml(issue.name)}" tabindex="0">
         <td><span class="issue-count">${vehicleEntries.length} ${vehicleEntries.length === 1 ? "vehicle" : "vehicles"}</span></td>
@@ -1099,7 +1100,7 @@ function renderTechnicalIssues() {
           <strong>${escapeHtml(issue.name)}</strong>
           ${description ? `<span class="technical-issue-description">${escapeHtml(description)}</span>` : ""}
         </td>
-        <td><span class="task-count">${completedTasks}/${tasks.length}</span></td>
+        <td><span class="task-count">${issue.remainingTasks}</span></td>
         <td class="issue-actions-cell">
           <button class="button secondary issue-open-button" type="button" data-issue-name="${escapeHtml(issue.name)}">Open issue</button>
           <button class="button icon-only delete-technical-issue-button" type="button" data-issue-name="${escapeHtml(issue.name)}" aria-label="Delete technical issue" title="Delete technical issue">${deleteIcon}</button>
@@ -2501,6 +2502,7 @@ const UI_TRANSLATIONS = {
     "Open cases": "Dossiers ouverts", "No vehicles yet.": "Aucun véhicule pour le moment.",
     "WORKSHOP KNOWLEDGE": "BASE DE CONNAISSANCES", "Technical issues": "Problèmes techniques",
     "Technical problem": "Problème technique",
+    "Remaining tasks": "Tâches restantes",
     "Search issue, vehicle or VIN": "Rechercher un problème, un véhicule ou un VIN",
     "No technical issues recorded.": "Aucun problème technique enregistré.",
     "SHARED TECHNICAL ISSUE": "PROBLÈME TECHNIQUE PARTAGÉ", "Technical issue": "Problème technique",
@@ -2589,6 +2591,7 @@ const UI_TRANSLATIONS = {
     "No cases match your search.": "لا توجد حالات تطابق البحث.", "Open cases": "الحالات المفتوحة",
     "No vehicles yet.": "لا توجد مركبات بعد.", "WORKSHOP KNOWLEDGE": "قاعدة معارف الورشة",
     "Technical problem": "المشكلة التقنية",
+    "Remaining tasks": "المهام المتبقية",
     "Search issue, vehicle or VIN": "ابحث عن المشكلة أو المركبة أو رقم الهيكل",
     "No technical issues recorded.": "لا توجد مشكلات تقنية مسجلة.",
     "SHARED TECHNICAL ISSUE": "مشكلة تقنية مشتركة", "Technical issue": "مشكلة تقنية",
