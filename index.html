@@ -17,9 +17,7 @@
           </span>
         </a>
         <nav class="topnav" aria-label="Primary navigation">
-          <button class="nav-link active" data-view="cases">Cases</button>
-          <button class="nav-link" data-view="vehicles">Vehicles</button>
-          <button class="nav-link" data-view="issues">Technical issues</button>
+          <button class="nav-link active" data-view="issues">Technical issues</button>
         </nav>
         <div class="top-actions">
           <span id="syncStatus" class="sync-status" role="status" aria-live="polite">Local only</span>
@@ -37,7 +35,7 @@
       </header>
 
       <main>
-        <section id="casesView" class="view">
+        <section id="casesView" class="view" hidden>
           <div class="page-heading">
             <div>
               <span class="eyebrow">WORKSHOP</span>
@@ -94,7 +92,7 @@
           </div>
         </section>
 
-        <section id="issuesView" class="view" hidden>
+        <section id="issuesView" class="view">
           <div class="page-heading">
             <div><span class="eyebrow">WORKSHOP KNOWLEDGE</span><h1>Technical issues</h1></div>
             <button class="button primary" id="addTechnicalIssueButton" type="button">+ Add problem</button>
@@ -406,6 +404,6 @@
     <div id="toast" class="toast" role="status"></div>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="./supabase-config.js"></script>
-    <script src="./app.js?v=remaining-technical-tasks-20261210"></script>
+    <script src="./app.js?v=technical-issues-only-20261210"></script>
   </body>
 </html>

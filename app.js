@@ -2194,7 +2194,11 @@ document.getElementById("vehiclesList").addEventListener("keydown", event => {
   if (row) openVehicleCases(row.dataset.id);
 });
 document.getElementById("backToCases").addEventListener("click", () => showView("cases"));
-document.querySelector(".brand").addEventListener("click", event => { event.preventDefault(); showView("cases"); });
+document.querySelector(".brand").addEventListener("click", event => {
+  event.preventDefault();
+  showView("issues");
+  renderTechnicalIssues();
+});
 
 document.getElementById("newVehicleButton").addEventListener("click", () => {
   document.getElementById("vehicleModelInput").value = "";
