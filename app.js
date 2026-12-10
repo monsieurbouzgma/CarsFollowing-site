@@ -13,6 +13,7 @@ let activeCaseId = null;
 let selectedVehicleId = null;
 let editingTaskId = null;
 let editingProblemId = null;
+let standaloneTechnicalIssueDialog = false;
 let editingIssueTaskId = null;
 let activeIssueTaskKey = "";
 let activeIssueVehicleId = "";
@@ -1039,10 +1040,11 @@ function renderTechnicalIssues() {
   const search = document.getElementById("issueSearch").value.trim().toLowerCase();
   const groups = new Map();
 
+  store.technicalIssues = normalizeTechnicalIssues(store.technicalIssues);
   store.cases.forEach(item => {
     item.problemTags = normalizeProblemTags(item.problemTags);
     item.problemTags.forEach(tag => {
-      const key = tag.name.trim().toLowerCase();
+      const key = technicalIssueKey(tag.name);
       if (!key) return;
       ensureTechnicalIssue(tag.name, tag.description);
       if (!groups.has(key)) {
@@ -1057,6 +1059,15 @@ function renderTechnicalIssues() {
       }
       group.vehicles.get(vehicle.id).cases.push(item);
     });
+  });
+  store.technicalIssues.forEach(issue => {
+    const key = technicalIssueKey(issue.name);
+    if (!groups.has(key)) {
+      groups.set(key, { name: issue.name, descriptions: new Map(), vehicles: new Map() });
+    }
+    if (issue.description) {
+      groups.get(key).descriptions.set(issue.description.toLowerCase(), issue.description);
+    }
   });
 
   const issues = Array.from(groups.values()).filter(issue => {
@@ -2317,6 +2328,8 @@ document.getElementById("faultCodeList").addEventListener("click", event => {
   document.getElementById("faultCodeInput").focus();
 });
 document.getElementById("addProblemButton").addEventListener("click", () => openProblemDialog());
+document.getElementById("addTechnicalIssueButton").addEventListener("click", () =>
+  openProblemDialog(null, true));
 document.getElementById("problemList").addEventListener("click", event => {
   const chip = event.target.closest(".problem-chip");
   if (!chip) return;
@@ -2337,8 +2350,9 @@ document.getElementById("problemList").addEventListener("click", event => {
     renderTechnicalIssues();
   }
 });
-function openProblemDialog(tag = null) {
+function openProblemDialog(tag = null, standalone = false) {
   editingProblemId = tag ? String(tag.id) : null;
+  standaloneTechnicalIssueDialog = standalone;
   renderTechnicalIssueOptions();
   document.getElementById("problemDialogTitle").textContent = tag ? "Edit problem" : "Add problem";
   document.getElementById("saveProblemButton").textContent = tag ? "Save problem" : "Add problem";
@@ -2349,11 +2363,24 @@ function openProblemDialog(tag = null) {
 document.getElementById("problemForm").addEventListener("submit", event => {
   if (event.submitter?.value === "cancel") return;
   event.preventDefault();
-  const item = getActiveCase();
-  if (!item) return;
   const name = document.getElementById("problemNameInput").value.trim();
   if (!name) return;
   const description = document.getElementById("problemDescriptionInput").value.trim();
+  if (standaloneTechnicalIssueDialog) {
+    if (getTechnicalIssue(name)) {
+      showToast("Technical issue already exists");
+      return;
+    }
+    ensureTechnicalIssue(name, description);
+    saveStore();
+    renderTechnicalIssues();
+    document.getElementById("problemDialog").close();
+    standaloneTechnicalIssueDialog = false;
+    showToast("Technical issue added");
+    return;
+  }
+  const item = getActiveCase();
+  if (!item) return;
   const isEditing = editingProblemId !== null;
   item.problemTags = normalizeProblemTags(item.problemTags);
   if (isEditing) {
@@ -2370,6 +2397,7 @@ document.getElementById("problemForm").addEventListener("submit", event => {
   renderTechnicalIssues();
   document.getElementById("problemDialog").close();
   editingProblemId = null;
+  standaloneTechnicalIssueDialog = false;
   showToast(isEditing ? "Problem updated" : "Problem added");
 });
 document.getElementById("addTaskButton").addEventListener("click", () => openTaskDialog());
@@ -2481,6 +2509,8 @@ const UI_TRANSLATIONS = {
     "Delete technical issue": "Supprimer le problème technique",
     "Deleting this issue also removes its tag from all linked cases and deletes its shared tasks. Continue?": "La suppression retire aussi son étiquette de tous les dossiers associés et supprime ses tâches partagées. Continuer ?",
     "Technical issue deleted": "Problème technique supprimé",
+    "Technical issue added": "Problème technique ajouté",
+    "Technical issue already exists": "Ce problème technique existe déjà",
     "No problem description recorded": "Aucune description du problème",
     "No tasks recorded for this issue yet.": "Aucune tâche enregistrée pour ce problème.",
     "REPAIR ORDER": "ORDRE DE RÉPARATION", "In diagnosis": "En diagnostic",
@@ -2567,6 +2597,8 @@ const UI_TRANSLATIONS = {
     "Delete technical issue": "حذف المشكلة التقنية",
     "Deleting this issue also removes its tag from all linked cases and deletes its shared tasks. Continue?": "سيؤدي حذف هذه المشكلة أيضًا إلى إزالة وسمها من جميع الحالات المرتبطة وحذف مهامها المشتركة. هل تريد المتابعة؟",
     "Technical issue deleted": "تم حذف المشكلة التقنية",
+    "Technical issue added": "تمت إضافة المشكلة التقنية",
+    "Technical issue already exists": "هذه المشكلة التقنية موجودة بالفعل",
     "No problem description recorded": "لا يوجد وصف مسجل للمشكلة",
     "No tasks recorded for this issue yet.": "لا توجد مهام مسجلة لهذه المشكلة بعد.",
     "REPAIR ORDER": "أمر الإصلاح", "In diagnosis": "قيد التشخيص", "↓ Export .txt": "↓ تصدير .txt",
